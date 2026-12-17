@@ -1,41 +1,42 @@
-import { Link } from "react-router-dom";
+import { Link, NavLink as RouterNavLink } from "react-router-dom";
 import styled from "styled-components";
 
 const Nav = styled.nav`
   max-width: 1180px;
-  height: 72px;
-  margin: 18px auto 0;
+  min-height: 72px;
+  margin: 0 auto;
   padding: 0 28px;
 
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(232, 222, 219, 0.9);
-  border-radius: 22px;
-  box-shadow: 0 8px 24px rgba(43, 36, 36, 0.06);
-  backdrop-filter: blur(12px);
+  background: var(--brand-background);
+  border-bottom: var(--border-subtle);
 
   display: flex;
   align-items: center;
   justify-content: space-between;
 
   @media (max-width: 700px) {
-    margin: 12px 16px 0;
-    padding: 0 20px;
+    padding: 14px 20px;
+    flex-wrap: wrap;
+    gap: 12px;
   }
 `;
 
 const Logo = styled(Link)`
-  font-size: 25px;
+  font-family: var(--font-serif);
+  font-size: 30px;
   font-weight: 600;
   letter-spacing: -1px;
 
-  color: #2b2424;
+  color: var(--brand-primary);
   text-decoration: none;
 
   transition: color 0.2s ease;
 
   &:hover {
-    color: #755858;
+    color: var(--brand-hover);
   }
+  &:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 4px; }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
 `;
 
 const Links = styled.div`
@@ -44,12 +45,16 @@ const Links = styled.div`
   gap: 35px;
 
   @media (max-width: 700px) {
-    display: none;
+    width: 100%;
+    gap: 20px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    a { white-space: nowrap; }
   }
 `;
 
-const NavLink = styled(Link)`
-  color: #5f5353;
+const NavLink = styled(RouterNavLink)`
+  color: var(--brand-secondary);
   text-decoration: none;
   font-size: 14px;
 
@@ -57,8 +62,10 @@ const NavLink = styled(Link)`
   transition: color 0.2s ease;
 
   &:hover {
-    color: #895d60;
+    color: var(--brand-primary);
   }
+  &.active { color: var(--brand-primary); font-weight: 600; }
+  &:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 4px; }
 
   &::after {
     content: "";
@@ -67,7 +74,7 @@ const NavLink = styled(Link)`
     bottom: -7px;
     left: 0;
     height: 1px;
-    background: #c28f91;
+    background: var(--brand-primary);
     transform: scaleX(0);
     transform-origin: right;
     transition: transform 0.2s ease;
@@ -77,27 +84,28 @@ const NavLink = styled(Link)`
     transform: scaleX(1);
     transform-origin: left;
   }
+  @media (prefers-reduced-motion: reduce) { &, &::after { transition: none; } }
 `;
 
 const StartButton = styled(Link)`
   padding: 12px 20px;
 
-  background: #2b2424;
-  color: white;
+  background: var(--brand-primary);
+  color: var(--brand-card);
 
   border-radius: 25px;
 
   text-decoration: none;
   font-size: 14px;
 
-  box-shadow: 0 5px 12px rgba(43, 36, 36, 0.16);
-  transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  transition: background var(--transition-fast) ease, transform var(--transition-fast) ease;
 
   &:hover {
-    background: #423737;
-    box-shadow: 0 8px 16px rgba(43, 36, 36, 0.2);
+    background: var(--brand-hover);
     transform: translateY(-1px);
   }
+  &:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { transition: none; &:hover { transform: none; } }
 `;
 
 function Navbar() {
@@ -106,7 +114,7 @@ function Navbar() {
       <Logo to="/">BeautyPlan</Logo>
 
       <Links>
-        <NavLink to="/">Home</NavLink>
+        <NavLink to="/" end>Home</NavLink>
         <NavLink to="/services">Services</NavLink>
         <NavLink to="/beauty-plan">Beauty Plan</NavLink>
         <StartButton to="/beauty-plan">

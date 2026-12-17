@@ -15,12 +15,12 @@ const Stack = styled.div`
 `;
 const Card = styled.div<{ $type: ToastType; $closing: boolean }>`
   display: flex; gap: 12px; align-items: flex-start; padding: 16px;
-  border-radius: 16px; background: #fffaf7; color: #2b2424;
-  border-left: 5px solid ${({ $type }) => ({ success: "#5d8461", error: "#a63f43", warning: "#9a6a19", info: "#b27780" })[$type]};
-  box-shadow: 0 6px 24px rgba(43, 36, 36, .18); font-size: 14px; line-height: 1.45;
+  border-radius: 16px; background: var(--brand-background); color: var(--brand-text);
+  border-left: 5px solid ${({ $type }) => ({ success: "var(--status-success)", error: "var(--status-error-border)", warning: "var(--status-warning)", info: "var(--brand-primary)" })[$type]};
+  box-shadow: var(--shadow-soft); font-size: 14px; line-height: 1.45;
   animation: ${({ $closing }) => ($closing ? leave : enter)} 180ms ease both;
   strong { display: block; font-size: 15px; } p { margin: 4px 0 0; }
-  button { margin-left: auto; border: 0; background: transparent; color: #2b2424; cursor: pointer; font-size: 20px; line-height: 1; }
+  button { margin-left: auto; border: 0; background: transparent; color: var(--brand-text); cursor: pointer; font-size: 20px; line-height: 1; }
   @media (prefers-reduced-motion: reduce) { animation: none; }
 `;
 const icons: Record<ToastType, string> = { success: "✓", error: "✕", warning: "⚠", info: "ℹ" };
