@@ -34,7 +34,7 @@ const Logo = styled(Link)`
   transition: color 0.2s ease;
 
   &:hover {
-    color: #9b7777;
+    color: #755858;
   }
 `;
 
@@ -57,7 +57,7 @@ const NavLink = styled(Link)`
   transition: color 0.2s ease;
 
   &:hover {
-    color: #c28f91;
+    color: #895d60;
   }
 
   &::after {

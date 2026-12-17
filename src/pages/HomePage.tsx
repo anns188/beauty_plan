@@ -33,12 +33,13 @@ const Eyebrow = styled.p`
   font-size: 13px;
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: #9b7777;
+  color: #755858;
   font-weight: 600;
   margin-bottom: 25px;
 `;
 
 const Title = styled.h1`
+  color: #1a1515;
   font-size: clamp(52px, 6vw, 82px);
   line-height: 0.98;
   letter-spacing: -3px;
@@ -47,14 +48,14 @@ const Title = styled.h1`
 `;
 
 const Highlight = styled.span`
-  color: #c28f91;
+  color: #895d60;
 `;
 
 const Description = styled.p`
   max-width: 520px;
   font-size: 18px;
   line-height: 1.7;
-  color: #756969;
+  color: #5f5353;
   margin-bottom: 35px;
 `;
 
@@ -91,11 +92,11 @@ const Services = styled.div`
 
 const Service = styled.span`
   font-size: 14px;
-  color: #756969;
+  color: #5f5353;
 
   &::before {
     content: "✦";
-    color: #c28f91;
+    color: #895d60;
     margin-right: 8px;
   }
 `;
@@ -147,7 +148,7 @@ const FloatingCard = styled.div`
 const FloatingTitle = styled.p`
   margin: 0 0 5px;
   font-size: 12px;
-  color: #9b7777;
+  color: #755858;
   text-transform: uppercase;
   letter-spacing: 1px;
 `;

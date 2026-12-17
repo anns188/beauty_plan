@@ -18,7 +18,7 @@ const Header = styled.header`
 
 const Eyebrow = styled.p`
   margin: 0 0 12px;
-  color: #9b7777;
+  color: #755858;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 2px;
@@ -67,7 +67,7 @@ const Detail = styled.div`
 
   strong {
     margin-bottom: 5px;
-    color: #9b7777;
+    color: #755858;
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.5px;
@@ -111,7 +111,7 @@ const BookingStatus = styled.span<{ $booked: boolean }>`
   padding: 6px 10px;
   border-radius: 16px;
   background: ${({ $booked }) => ($booked ? "#eef4ec" : "#f5e6e5")};
-  color: #756969;
+  color: #5f5353;
   font-size: 12px;
 `;
 
@@ -125,7 +125,7 @@ const AppointmentDetails = styled.div`
   }
 
   span {
-    color: #756969;
+    color: #5f5353;
     font-size: 14px;
     line-height: 1.5;
   }
@@ -133,7 +133,7 @@ const AppointmentDetails = styled.div`
 
 const ReminderNote = styled.p`
   margin: 14px 0 0;
-  color: #9b7777;
+  color: #755858;
   font-size: 13px;
 `;
 
@@ -161,7 +161,7 @@ const ActionButton = styled.button`
 
 const EmptyMessage = styled.p`
   margin: 0 0 20px;
-  color: #756969;
+  color: #5f5353;
   line-height: 1.6;
 `;
 

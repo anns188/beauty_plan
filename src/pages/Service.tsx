@@ -24,7 +24,7 @@ const Eyebrow = styled.p`
   font-size: 13px;
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: #9b7777;
+  color: #755858;
   font-weight: 600;
   margin-bottom: 20px;
 `;
@@ -39,7 +39,7 @@ const Title = styled.h1`
 const Description = styled.p`
   font-size: 18px;
   line-height: 1.6;
-  color: #756969;
+  color: #5f5353;
   max-width: 600px;
 `;
 
@@ -93,7 +93,7 @@ const ServiceTitle = styled.h2`
 `;
 
 const ServiceDescription = styled.p`
-  color: #756969;
+  color: #5f5353;
   line-height: 1.5;
   margin: 0;
 `;
@@ -137,7 +137,7 @@ const BottomBar = styled.div`
 `;
 
 const SelectedText = styled.div`
-  color: #756969;
+  color: #5f5353;
 
   strong {
     color: #2b2424;
