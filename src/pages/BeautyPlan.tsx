@@ -1,6 +1,14 @@
 import { Fragment, useEffect, useState } from "react";
 import Navbar from "../components/Navbar";
+import heroPhoto from "../assets/beautyplan-hero.jpg";
+import weddingPhoto from "../assets/beautyplan-wedding.jpg";
+import promPhoto from "../assets/beautyplan-prom.jpg";
+import birthdayPhoto from "../assets/beautyplan-birthday.jpg";
+import otherPhoto from "../assets/beautyplan-other.jpg";
 import { ToastList, useToasts } from "../components/Toast";
+import BeautySummary from "./beautyPlan/BeautySummary";
+import { loadSavedPlan, saveStoredPlan } from "./beautyPlan/storage";
+import type { AppointmentDraft, ProviderAssignments, SavedPlan } from "./beautyPlan/storage";
 import {
   Appointment,
   AppointmentDescription,
@@ -19,9 +27,12 @@ import {
   Eyebrow,
   Field,
   Header,
+  HeroImage,
+  HeroCopy,
   Page,
   MilestoneCard,
   Milestones,
+  OccasionImage,
   Plan,
   PlanHeader,
   PlanTitle,
@@ -34,16 +45,11 @@ import {
   SetupTitle,
   ReminderInfo,
   ReminderButton,
-  SaveButton,
   ScheduleFields,
   ScheduleNote,
   Section,
   ServiceButton,
   ServiceGrid,
-  Summary,
-  SummaryActions,
-  SummaryMetrics,
-  SummaryText,
   Time,
   TimePicker,
   TimeSelect,
@@ -53,6 +59,8 @@ import {
   Title,
 } from "./BeautyPlan.styles";
 import { providers } from "../data/providers";
+import { buildRecommendedTimes, formatDuration, formatTime, parseAppointmentDate, recommendedDateTime, recommendedDaysBefore, toMinutes } from "./beautyPlan/scheduling";
+import { validateAppointment } from "./beautyPlan/validation";
 const events = [
   {
     id: "wedding",
@@ -71,6 +79,12 @@ const events = [
     name: "Other",
   },
 ];
+const occasionImages: Record<string, { src: string; alt: string }> = {
+  wedding: { src: weddingPhoto, alt: "Wedding rings with burgundy ribbon and champagne fabric" },
+  prom: { src: promPhoto, alt: "Burgundy heels arranged on a sculptural pedestal" },
+  birthday: { src: birthdayPhoto, alt: "Ivory birthday cake with a burgundy candle" },
+  other: { src: otherPhoto, alt: "Curved mirror, burgundy lipstick and a handwritten note" },
+};
 
 const OutlineIcon = ({ name }: { name: string }) => (
   <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
@@ -108,54 +122,6 @@ const appointments = [
   },
 ];
 
-type SavedPlan = {
-  selectedEvent: string;
-  date: string;
-  eventTime?: string;
-  bufferMinutes?: number;
-  readyBeforeMinutes?: number;
-  selectedServices?: string[];
-  providerAssignments?: ProviderAssignments;
-  confirmedAppointments?: Record<string, { date: string; time: string }>;
-  bookedServices?: Record<string, boolean>;
-  reminders: Record<string, boolean>;
-};
-
-type ProviderAssignment = {
-  providerId: string;
-  slot: string;
-};
-
-type ProviderAssignments = Record<string, ProviderAssignment>;
-type AppointmentDraft = { providerId: string; date: string; time: string };
-
-const recommendedDaysBefore: Record<string, { min: number; max: number }> = {
-  Nails: { min: 1, max: 3 },
-  "Brows & Lashes": { min: 1, max: 7 },
-  Makeup: { min: 0, max: 0 },
-  Hair: { min: 0, max: 0 },
-};
-
-const toMinutes = (time: string) => {
-  const [hours, minutes] = time.split(":").map(Number);
-  return hours * 60 + minutes;
-};
-
-const formatTime = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-
-const formatDuration = (minutes: number) => {
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-
-  return [
-    hours > 0 ? `${hours} hr` : "",
-    remainingMinutes > 0 ? `${remainingMinutes} min` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-};
-
 const buildSchedule = (
   selectedServices: string[],
   providerAssignments: ProviderAssignments,
@@ -178,88 +144,6 @@ const buildSchedule = (
         duration,
       };
     });
-};
-
-const buildRecommendedTimes = (
-  schedule: ReturnType<typeof buildSchedule>,
-  date: string,
-  eventTime: string,
-  readyBeforeMinutes: number,
-  bufferMinutes: number,
-  fixed: Record<string, { date: string; time: string }>,
-) => {
-  const eventDay = parseAppointmentDate(date, "12:00");
-  if (!eventDay) return {};
-  const blocks: { start: number; end: number }[] = [];
-  const result: Record<string, { start: number; end: number }> = {};
-  for (const appointment of schedule) {
-    const details = fixed[appointment.title];
-    const start = details && parseAppointmentDate(details.date, details.time);
-    if (!start) continue;
-    const days = (Date.UTC(start.getFullYear(), start.getMonth(), start.getDate()) - Date.UTC(eventDay.getFullYear(), eventDay.getMonth(), eventDay.getDate())) / 86400000;
-    const minutes = days * 1440 + start.getHours() * 60 + start.getMinutes();
-    result[appointment.title] = { start: minutes, end: minutes + appointment.duration };
-    blocks.push(result[appointment.title]);
-  }
-  const pending = [...schedule].reverse().filter((item) => !result[item.title]);
-  const deadline = toMinutes(eventTime) - readyBeforeMinutes;
-  const place = (index: number): boolean => {
-    if (index === pending.length) return true;
-    const appointment = pending[index];
-    const range = recommendedDaysBefore[appointment.title];
-    const earliest = -range.max * 1440;
-    const latest = Math.min(deadline, (1 - range.min) * 1440);
-    const candidates = [latest, ...blocks.flatMap((block) => [block.start - bufferMinutes, block.end + bufferMinutes + appointment.duration])].sort((a, b) => b - a);
-    for (const end of candidates) {
-      const start = end - appointment.duration;
-      if (start < earliest || end > latest || blocks.some((block) => start < block.end + bufferMinutes && end + bufferMinutes > block.start)) continue;
-      const block = { start, end };
-      result[appointment.title] = block;
-      blocks.push(block);
-      if (place(index + 1)) return true;
-      blocks.pop();
-      delete result[appointment.title];
-    }
-    return false;
-  };
-  return place(0) ? result : {};
-};
-
-const parseAppointmentDate = (date: string, time: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
-  const value = new Date(`${date}T${time}:00`);
-  const [year, month, day] = date.split("-").map(Number);
-  if (Number.isNaN(value.getTime()) || value.getFullYear() !== year || value.getMonth() !== month - 1 || value.getDate() !== day || formatTime(value.getHours() * 60 + value.getMinutes()) !== time) return null;
-  return value;
-};
-
-const recommendedDateTime = (date: string, minutes: number) => {
-  const value = parseAppointmentDate(date, "00:00");
-  if (!value) return null;
-  value.setMinutes(value.getMinutes() + minutes);
-  const localDate = `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
-  return { date: localDate, time: formatTime(value.getHours() * 60 + value.getMinutes()) };
-};
-
-const loadSavedPlan = (): SavedPlan | null => {
-  try {
-    const saved = localStorage.getItem("beauty-plan");
-    if (!saved) return null;
-
-    const plan = JSON.parse(saved) as SavedPlan;
-    if (
-      typeof plan.selectedEvent !== "string" ||
-      typeof plan.date !== "string" ||
-      typeof plan.reminders !== "object" ||
-      plan.reminders === null
-    ) {
-      return null;
-    }
-
-    return plan;
-  } catch {
-    return null;
-  }
 };
 
 function BeautyPlan() {
@@ -321,33 +205,10 @@ function BeautyPlan() {
   );
   const readyBy = parseAppointmentDate(date, eventTime)?.getTime();
   const appointmentErrors = (title: string, draft?: AppointmentDraft) => {
-    const errors: string[] = [];
     const appointment = scheduledAppointments.find((item) => item.title === title);
-    const confirmed = draft ?? confirmedAppointments[title];
-    if (!appointment) return ["Enter a valid appointment."];
-    if (!confirmed || !parseAppointmentDate(confirmed.date, "12:00")) errors.push("Enter a valid appointment date.");
-    if (!confirmed || !/^([01]\d|2[0-3]):[0-5]\d$/.test(confirmed.time)) errors.push("Enter a valid appointment time.");
-    if (readyBy === undefined) errors.push("Enter a valid event date and time.");
-    if (errors.length || !confirmed || readyBy === undefined) return errors;
-    const start = parseAppointmentDate(confirmed.date, confirmed.time);
-    if (!start) return ["Enter a valid appointment date and time."];
     const provider = draft && providers.find((item) => item.id === draft.providerId && item.service === title);
-    const end = start.getTime() + (provider?.duration ?? (draft ? appointments.find((item) => item.title === title)?.duration : appointment.duration) ?? appointment.duration) * 60000;
-    if (start.getTime() <= Date.now()) errors.push("Appointment must be in the future.");
-    if (end > readyBy - readyBeforeMinutes * 60000) errors.push("Appointment ends after your ready-by time.");
-    for (const other of scheduledAppointments) {
-      if (other.title === title || !bookedServices[other.title]) continue;
-      const otherDetails = confirmedAppointments[other.title];
-      const otherStart = otherDetails && parseAppointmentDate(otherDetails.date, otherDetails.time);
-      if (!otherStart) continue;
-      const otherEnd = otherStart.getTime() + other.duration * 60000;
-      if (start.getTime() < otherEnd && otherStart.getTime() < end) {
-        errors.push(`Overlaps with ${other.title} on ${otherDetails.date} at ${otherDetails.time}.`);
-      } else if (start.toDateString() === otherStart.toDateString() && Math.max(start.getTime(), otherStart.getTime()) - Math.min(end, otherEnd) < bufferMinutes * 60000) {
-        errors.push(`Not enough time between this appointment and ${other.title}.`);
-      }
-    }
-    return errors;
+    const duration = provider?.duration ?? (draft ? appointments.find((item) => item.title === title)?.duration : appointment?.duration);
+    return validateAppointment({ appointment: appointment && { ...appointment, duration: duration ?? appointment.duration }, details: draft ?? confirmedAppointments[title], readyBy, readyBeforeMinutes, bufferMinutes, schedule: scheduledAppointments, bookedServices, confirmedAppointments, now: Date.now() });
   };
   const scheduleFits = scheduledAppointments.length > 0 && scheduledAppointments.every(
     (appointment) => !bookedServices[appointment.title] || appointmentErrors(appointment.title).length === 0,
@@ -455,16 +316,14 @@ function BeautyPlan() {
       confirmedAppointments,
     });
   const persistPlan = (plan: SavedPlan) => {
-    try {
-      localStorage.setItem("beauty-plan", JSON.stringify(plan));
+    if (saveStoredPlan(plan)) {
       setSavedPlan(plan);
       setIsSaved(true);
       return true;
-    } catch {
-      setIsSaved(false);
-      addToast({ type: "error", title: "Unable to save your plan", message: "Something went wrong. Please try again." });
-      return false;
     }
+    setIsSaved(false);
+    addToast({ type: "error", title: "Unable to save your plan", message: "Something went wrong. Please try again." });
+    return false;
   };
   const savePlan = () => {
     const success = persistPlan(currentPlan());
@@ -518,8 +377,6 @@ function BeautyPlan() {
   const knownPrices = scheduledAppointments.flatMap((appointment) =>
     appointment.provider && Number.isFinite(appointment.provider.price) ? [appointment.provider.price] : [],
   );
-  const unknownPrices = scheduledAppointments.length - knownPrices.length;
-  const estimatedCost = knownPrices.reduce((total, price) => total + price, 0);
   const totalDuration = scheduledAppointments.reduce((total, appointment) => total + appointment.duration, 0);
   const readyTime = date ? recommendedDateTime(date, toMinutes(eventTime) - readyBeforeMinutes) : null;
 
@@ -530,6 +387,7 @@ function BeautyPlan() {
 
       <Container>
         <Header>
+          <HeroCopy>
           <Eyebrow>Your beauty journey</Eyebrow>
 
           <Title>Your special day,<br /><em>beautifully planned.</em></Title>
@@ -538,6 +396,8 @@ function BeautyPlan() {
             Tell us about your special day and we'll organize
             your beauty appointments into one simple plan.
           </Description>
+          </HeroCopy>
+          <HeroImage><img src={heroPhoto} alt="Burgundy lipstick balanced against sculptural ivory ceramic" fetchPriority="high" /></HeroImage>
         </Header>
 
         <BeautySection>
@@ -563,6 +423,7 @@ function BeautyPlan() {
               </EventButton>
             ))}
           </EventGrid>
+          <OccasionImage><img key={selectedEvent} src={(occasionImages[selectedEvent] ?? occasionImages.other).src} alt={(occasionImages[selectedEvent] ?? occasionImages.other).alt} loading="lazy" /></OccasionImage>
         </BeautySection>
 
         <BeautySection>
@@ -756,7 +617,7 @@ function BeautyPlan() {
                 const showDay = !previousStart || !start || start.toDateString() !== previousStart.toDateString();
                 return <Fragment key={title}>
                 {showDay && <DayHeading>{start ? start.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }) : "Choose an event date"}</DayHeading>}
-                <TimelineItem key={appointment.title}>
+                <TimelineItem key={appointment.title} $index={index}>
                   <Time>
                     {start && end ? <>{formatTime(start.getHours() * 60 + start.getMinutes())}<br />– {formatTime(end.getHours() * 60 + end.getMinutes())}{start.toDateString() !== end.toDateString() ? " (next day)" : ""}</> : "—"}
                   </Time>
@@ -767,7 +628,7 @@ function BeautyPlan() {
                     <AppointmentTitle>
                       {appointment.title}
                     </AppointmentTitle>
-                    <AppointmentDescription>{validConfirmed ? "✓ Confirmed" : bookedServices[title] ? "Needs reconfirmation" : "Recommended"}</AppointmentDescription>
+                    <AppointmentDescription>{validConfirmed ? <><span className="confirmation-check" aria-hidden="true">✓</span> Confirmed</> : bookedServices[title] ? "Needs reconfirmation" : recommendationsUnavailable ? "No suitable time found" : "Recommended"}</AppointmentDescription>
                     {editingAppointments[title] && <AppointmentDescription><strong>Editing appointment — Unsaved changes</strong></AppointmentDescription>}
                     {editingAppointments[title] && bookedServices[title] && confirmedAppointments[title] && <AppointmentDescription>Previously confirmed: {confirmedAppointments[title].date} at {confirmedAppointments[title].time}</AppointmentDescription>}
                     {bookedServices[title] && !validConfirmed && <ScheduleNote $warning>⚠ Needs reconfirmation. Previously confirmed: {confirmedAppointments[title]?.date} {confirmedAppointments[title]?.time}</ScheduleNote>}
@@ -889,30 +750,7 @@ function BeautyPlan() {
           </Section>
         </Plan>
 
-        <Summary>
-          <SummaryText>
-            <h3>Your beauty look is coming together ✨</h3>
-
-            <SummaryMetrics aria-label="Beauty Plan Summary">
-              <div><span>Estimated cost</span><strong>{knownPrices.length ? `€${estimatedCost}${unknownPrices ? ` + ${unknownPrices} price${unknownPrices === 1 ? "" : "s"} unknown` : ""}` : "Price not available"}</strong></div>
-              <div><span>Appointments</span><strong>{scheduledAppointments.length}</strong></div>
-              <div><span>Treatment time</span><strong>{formatDuration(totalDuration) || "0 min"}</strong></div>
-              <div><span>Ready by</span><strong>{readyTime ? `${readyTime.date} · ${readyTime.time}` : "Choose a date"}</strong></div>
-            </SummaryMetrics>
-
-            <p>{isPlanReady ? "All appointments confirmed" : `${bookedCount} of ${scheduledAppointments.length} appointments confirmed`}</p>
-            <progress aria-label="Appointment confirmation progress" value={bookedCount} max={scheduledAppointments.length || 1} />
-          </SummaryText>
-
-          <SummaryActions>
-            <SaveButton
-              type="button"
-              onClick={savePlan}
-            >
-              {isSaved ? "Plan saved ✓" : "Save Beauty Plan"}
-            </SaveButton>
-          </SummaryActions>
-        </Summary>
+        <BeautySummary knownPrices={knownPrices} appointmentCount={scheduledAppointments.length} bookedCount={bookedCount} totalDuration={totalDuration} readyTime={readyTime} isPlanReady={isPlanReady} isSaved={isSaved} onSave={savePlan} />
       </Container>
     </Page>
   );

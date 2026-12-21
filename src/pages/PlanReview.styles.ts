@@ -2,8 +2,8 @@ import styled from "styled-components";
 
 const Page = styled.div`
   min-height: 100vh;
-  background: #faf7f4;
-  color: #2b2424;
+  background: var(--brand-background);
+  color: var(--brand-text);
 `;
 
 const Container = styled.main`
@@ -18,7 +18,7 @@ const Header = styled.header`
 
 const Eyebrow = styled.p`
   margin: 0 0 12px;
-  color: #755858;
+  color: var(--brand-secondary);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 2px;
@@ -35,16 +35,16 @@ const Title = styled.h1`
 
 const Card = styled.section`
   padding: clamp(24px, 5vw, 42px);
-  border: 1px solid #f0e7e3;
+  border: 1px solid var(--brand-border);
   border-radius: 28px;
-  background: white;
-  box-shadow: 0 12px 35px rgba(43, 36, 36, 0.06);
+  background: var(--brand-card);
   text-align: left;
 `;
 
 const EventName = styled.h2`
   margin: 0 0 24px;
   font-size: 25px;
+  color: var(--brand-primary);
 `;
 
 const Details = styled.div`
@@ -52,7 +52,7 @@ const Details = styled.div`
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   padding-bottom: 26px;
-  border-bottom: 1px solid #f0e7e3;
+  border-bottom: 1px solid var(--brand-border);
 
   @media (max-width: 600px) {
     grid-template-columns: 1fr;
@@ -67,7 +67,7 @@ const Detail = styled.div`
 
   strong {
     margin-bottom: 5px;
-    color: #755858;
+    color: var(--brand-secondary);
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.5px;
@@ -88,9 +88,9 @@ const AppointmentList = styled.div`
 
 const AppointmentCard = styled.article`
   padding: 20px;
-  border: 1px solid #eee5e1;
+  border: 1px solid var(--brand-border);
   border-radius: 18px;
-  background: #fdfbf9;
+  background: var(--brand-background);
 `;
 
 const AppointmentHeader = styled.div`
@@ -110,8 +110,8 @@ const BookingStatus = styled.span<{ $booked: boolean }>`
   flex: 0 0 auto;
   padding: 6px 10px;
   border-radius: 16px;
-  background: ${({ $booked }) => ($booked ? "#eef4ec" : "#f5e6e5")};
-  color: #5f5353;
+  background: ${({ $booked }) => ($booked ? "var(--status-success-background)" : "var(--brand-soft)")};
+  color: var(--brand-secondary);
   font-size: 12px;
 `;
 
@@ -125,7 +125,7 @@ const AppointmentDetails = styled.div`
   }
 
   span {
-    color: #5f5353;
+    color: var(--brand-secondary);
     font-size: 14px;
     line-height: 1.5;
   }
@@ -133,7 +133,7 @@ const AppointmentDetails = styled.div`
 
 const ReminderNote = styled.p`
   margin: 14px 0 0;
-  color: #755858;
+  color: var(--brand-secondary);
   font-size: 13px;
 `;
 
@@ -146,22 +146,23 @@ const Actions = styled.div`
 
 const ActionButton = styled.button`
   padding: 13px 19px;
-  border: 1px solid #e8dedb;
+  border: 1px solid var(--brand-border);
   border-radius: 22px;
-  background: #2b2424;
-  color: white;
+  background: var(--brand-primary);
+  color: var(--brand-card);
   font: inherit;
   font-size: 14px;
   cursor: pointer;
 
   &:hover {
-    background: #4a3c3c;
+    background: var(--brand-hover);
   }
+  &:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 3px; }
 `;
 
 const EmptyMessage = styled.p`
   margin: 0 0 20px;
-  color: #5f5353;
+  color: var(--brand-secondary);
   line-height: 1.6;
 `;
 

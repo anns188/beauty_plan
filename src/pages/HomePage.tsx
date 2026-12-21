@@ -1,12 +1,12 @@
 import styled from "styled-components";
 import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
-import beautyImage from "../assets/beautyImage-transparent.png";
+import beautyImage from "../assets/beautyplan-hero.jpg";
 
 const Page = styled.div`
   min-height: 100vh;
-  background: #faf7f4;
-  color: #2b2424;
+  background: var(--brand-background);
+  color: var(--brand-text);
 `;
 
 const Hero = styled.main`
@@ -33,29 +33,31 @@ const Eyebrow = styled.p`
   font-size: 13px;
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: #755858;
+  color: var(--brand-secondary);
   font-weight: 600;
   margin-bottom: 25px;
 `;
 
 const Title = styled.h1`
-  color: #1a1515;
+  color: var(--brand-text);
+  font-family: var(--font-serif);
   font-size: clamp(52px, 6vw, 82px);
   line-height: 0.98;
   letter-spacing: -3px;
-  font-weight: 600;
+  font-weight: 400;
   margin: 0 0 30px;
 `;
 
 const Highlight = styled.span`
-  color: #895d60;
+  color: var(--brand-hover);
+  font-style: italic;
 `;
 
 const Description = styled.p`
   max-width: 520px;
   font-size: 18px;
   line-height: 1.7;
-  color: #5f5353;
+  color: var(--brand-secondary);
   margin-bottom: 35px;
 `;
 
@@ -66,8 +68,8 @@ const Button = styled(Link)`
 
   padding: 17px 30px;
 
-  background: #2b2424;
-  color: white;
+  background: var(--brand-primary);
+  color: var(--brand-card);
 
   border-radius: 40px;
 
@@ -79,8 +81,10 @@ const Button = styled(Link)`
 
   &:hover {
     transform: translateY(-2px);
-    background: #423737;
+    background: var(--brand-hover);
   }
+  &:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { transition: none; &:hover { transform: none; } }
 `;
 
 const Services = styled.div`
@@ -92,11 +96,11 @@ const Services = styled.div`
 
 const Service = styled.span`
   font-size: 14px;
-  color: #5f5353;
+  color: var(--brand-secondary);
 
   &::before {
     content: "✦";
-    color: #895d60;
+    color: var(--brand-primary);
     margin-right: 8px;
   }
 `;
@@ -108,7 +112,7 @@ const ImageWrapper = styled.div`
 const ImageCard = styled.div`
   height: 620px;
   border-radius: 180px 180px 30px 30px;
-  background: #ead9d5;
+  background: var(--brand-selected);
 
   display: flex;
   align-items: center;
@@ -125,8 +129,10 @@ const Image = styled.img`
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  object-fit: contain;
-  padding: 24px;
+  object-fit: cover;
+  transition: transform var(--transition-image) ease;
+  &:hover { transform: scale(1.035); }
+  @media (prefers-reduced-motion: reduce) { transition: none; &:hover { transform: none; } }
 `;
 
 const FloatingCard = styled.div`
@@ -134,11 +140,11 @@ const FloatingCard = styled.div`
   left: -35px;
   bottom: 35px;
 
-  background: white;
+  background: var(--brand-selected);
   padding: 20px 24px;
   border-radius: 18px;
 
-  box-shadow: 0 15px 40px rgba(43, 36, 36, 0.12);
+  border: var(--border-subtle);
 
   @media (max-width: 900px) {
     left: 20px;
@@ -148,7 +154,7 @@ const FloatingCard = styled.div`
 const FloatingTitle = styled.p`
   margin: 0 0 5px;
   font-size: 12px;
-  color: #755858;
+  color: var(--brand-secondary);
   text-transform: uppercase;
   letter-spacing: 1px;
 `;
@@ -169,9 +175,9 @@ function Home() {
           <Eyebrow>Beauty planning, made simple</Eyebrow>
 
           <Title>
-            Your beauty look,
+            Your special day,
             <br />
-            <Highlight>perfectly planned.</Highlight>
+            <Highlight>beautifully planned.</Highlight>
           </Title>
 
           <Description>
@@ -193,7 +199,7 @@ function Home() {
 
         <ImageWrapper>
           <ImageCard>
-            <Image src={beautyImage} alt="Beauty illustration" />
+            <Image src={beautyImage} alt="Burgundy lipstick balanced against sculptural ivory ceramic" fetchPriority="high" />
           </ImageCard>
 
           <FloatingCard>
