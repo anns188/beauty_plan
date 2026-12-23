@@ -1,4 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth, rememberAppointment } from "../AuthContext";
+import { Fragment, useEffectEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Navbar from "../components/Navbar";
 import heroPhoto from "../assets/beautyplan-hero.jpg";
 import weddingPhoto from "../assets/beautyplan-wedding.jpg";
@@ -159,6 +161,12 @@ const buildSchedule = (
 };
 
 function BeautyPlan() {
+  const { user, loading, checkSession } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const resume = location.state as {
+    plan: SavedPlan; drafts: Record<string, AppointmentDraft>; isSaved: boolean;
+  } | null;
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providersLoading, setProvidersLoading] = useState(true);
   const [providersError, setProvidersError] = useState("");
@@ -184,7 +192,7 @@ function BeautyPlan() {
       });
   }, []);
   const { toasts, addToast, dismissToast } = useToasts();
-  const [savedPlan, setSavedPlan] = useState(loadSavedPlan);
+  const [savedPlan, setSavedPlan] = useState(() => resume?.plan ?? loadSavedPlan());
   const [selectedEvent, setSelectedEvent] = useState(
     savedPlan?.selectedEvent ?? "wedding",
   );
@@ -223,8 +231,8 @@ function BeautyPlan() {
     }
     return confirmed;
   });
-  const [appointmentDrafts, setAppointmentDrafts] = useState<Record<string, AppointmentDraft>>({});
-  const [isSaved, setIsSaved] = useState(Boolean(savedPlan));
+  const [appointmentDrafts, setAppointmentDrafts] = useState<Record<string, AppointmentDraft>>(resume?.drafts ?? {});
+  const [isSaved, setIsSaved] = useState(resume?.isSaved ?? Boolean(savedPlan));
   const [eventHour, eventMinute] = eventTime.split(":").map(Number);
   const displayHour = eventHour % 12 || 12;
   const period = eventHour >= 12 ? "PM" : "AM";
@@ -414,6 +422,20 @@ function BeautyPlan() {
     }
   };
 
+  const refreshDrafts = useEffectEvent(() => {
+    for (const [title, draft] of Object.entries(appointmentDrafts)) {
+      void loadAvailability(title, draft);
+    }
+  });
+  useEffect(() => {
+    if (!resume || providersLoading) return;
+    const frame = requestAnimationFrame(() => {
+      refreshDrafts();
+      navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [resume, providersLoading, navigate, location]);
+
   const editAppointment = (title: string) => {
     const recommended = recommendedTimes[title] && recommendedDateTime(date, recommendedTimes[title].start);
     const details = confirmedAppointments[title] ?? recommended;
@@ -452,6 +474,7 @@ function BeautyPlan() {
     });
   };
 
+  const returnState = { plan: currentPlan(), drafts: appointmentDrafts, isSaved };
   const confirmAppointment = async (title: string, draft: AppointmentDraft, clickedAt: number) => {
     const existingId = confirmedAppointments[title]?.appointmentId;
     if (submitting || (existingId && draft.mode !== "book")) return;
@@ -459,6 +482,26 @@ function BeautyPlan() {
     if (errors.length) {
       showValidationToast(errors);
       return;
+    }
+
+    const login = () => navigate("/login", {
+      state: { from: location.pathname + location.search + location.hash, resume: returnState },
+    });
+    if (loading) return;
+    if (!user) return login();
+    setSubmitting(title);
+    try {
+      const active = await checkSession();
+      if (!active) return login();
+      if (active.id !== user.id) {
+        addToast({ type: "warning", title: "Account changed", message: "Review your account before confirming." });
+        return;
+      }
+    } catch {
+      addToast({ type: "error", title: "Unable to verify your session", message: "Please try again." });
+      return;
+    } finally {
+      setSubmitting(null);
     }
 
     let appointmentId: string | undefined;
@@ -506,6 +549,9 @@ function BeautyPlan() {
       providerAssignments: nextAssignments, reminders: nextReminders,
     });
     if (!saved && !appointmentId) return;
+    if (!rememberAppointment(user.id, { service: title, ...nextConfirmed[title] })) {
+      addToast({ type: "warning", title: "Appointment confirmed", message: "We couldn't update My Appointments in this browser." });
+    }
     setConfirmedAppointments(nextConfirmed);
     setBookedServices(nextBooked);
     setProviderAssignments(nextAssignments);
@@ -557,7 +603,7 @@ function BeautyPlan() {
 
   return (
     <Page>
-      <Navbar />
+      <Navbar resume={returnState} />
       <ToastList toasts={toasts} onRemove={dismissToast} />
 
       <Container inert={Boolean(submitting)}>
@@ -911,8 +957,8 @@ function BeautyPlan() {
                     </ReminderButton>}
                     {draft ? <>
                       <BookingButton type="button" $booked={false}
-                        disabled={Boolean(submitting) || (booking && ((!editingBooking && !draft.customerName.trim()) || !slots.includes(draft.time) || draftErrors.length > 0))}
-                        aria-disabled={draftErrors.length > 0 || Boolean(submitting)}
+                        disabled={loading || Boolean(submitting) || (booking && ((!editingBooking && !draft.customerName.trim()) || !slots.includes(draft.time) || draftErrors.length > 0))}
+                        aria-disabled={loading || draftErrors.length > 0 || Boolean(submitting)}
                         onClick={() => void confirmAppointment(title, draft, Date.now())}>
                         {submitting === title ? (editingBooking ? "Saving..." : "Booking...") : editingBooking ? "Save changes" : booking ? "Book appointment" : "Confirm existing appointment"}
                       </BookingButton>
