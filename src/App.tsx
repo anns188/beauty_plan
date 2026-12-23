@@ -120,23 +120,41 @@
 // }
 
 // export default App
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { AuthContext, useAuth, useAuthState } from "./AuthContext";
+import AuthPage from "./pages/AuthPage";
+import MyAppointments from "./pages/MyAppointments";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import HomePage from "./pages/HomePage";
 import Services from "./pages/Service";
 import BeautyPlan from "./pages/BeautyPlan";
 import PlanReview from "./pages/PlanReview";
 
 
+function ProtectedRoute() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <p role="status">Checking session…</p>;
+  return user ? <Outlet /> : <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
+}
+
 function App() {
+  const auth = useAuthState();
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/services" element={<Services />} />
-        <Route path="/beauty-plan" element={<BeautyPlan />} />
-        <Route path="/plan-review" element={<PlanReview />} />
-      </Routes>
-    </BrowserRouter>
+    <AuthContext.Provider value={auth}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/my-appointments" element={<MyAppointments />} />
+          </Route>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/services" element={<Services />} />
+          <Route path="/beauty-plan" element={<BeautyPlan />} />
+          <Route path="/plan-review" element={<PlanReview />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthContext.Provider>
   );
 }
 
