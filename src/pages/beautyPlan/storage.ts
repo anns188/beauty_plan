@@ -1,6 +1,7 @@
+import type { ConfirmedAppointment } from "../../types/appointment";
+
 export type ProviderAssignment = { providerId: string; slot: string };
 export type ProviderAssignments = Record<string, ProviderAssignment>;
-export type AppointmentDraft = { providerId: string; date: string; time: string };
 export type SavedPlan = {
   selectedEvent: string;
   date: string;
@@ -9,7 +10,7 @@ export type SavedPlan = {
   readyBeforeMinutes?: number;
   selectedServices?: string[];
   providerAssignments?: ProviderAssignments;
-  confirmedAppointments?: Record<string, { date: string; time: string }>;
+  confirmedAppointments?: Record<string, ConfirmedAppointment>;
   bookedServices?: Record<string, boolean>;
   reminders: Record<string, boolean>;
 };
@@ -32,7 +33,10 @@ export function loadSavedPlan(): SavedPlan | null {
     if (plan.selectedServices !== undefined && (!Array.isArray(plan.selectedServices) || !plan.selectedServices.every((item) => typeof item === "string"))) return null;
     if (plan.bookedServices !== undefined && !isBooleanRecord(plan.bookedServices)) return null;
     if (plan.providerAssignments !== undefined && (!isRecord(plan.providerAssignments) || !Object.values(plan.providerAssignments).every((item) => isRecord(item) && typeof item.providerId === "string" && typeof item.slot === "string"))) return null;
-    if (plan.confirmedAppointments !== undefined && (!isRecord(plan.confirmedAppointments) || !Object.values(plan.confirmedAppointments).every((item) => isRecord(item) && typeof item.date === "string" && typeof item.time === "string"))) return null;
+    if (plan.confirmedAppointments !== undefined && (!isRecord(plan.confirmedAppointments) ||
+      !Object.values(plan.confirmedAppointments).every((item) => isRecord(item) &&
+        typeof item.date === "string" && typeof item.time === "string" &&
+        (item.appointmentId === undefined || typeof item.appointmentId === "string")))) return null;
     return plan as SavedPlan;
   } catch {
     return null;

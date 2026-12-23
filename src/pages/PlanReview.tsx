@@ -1,6 +1,10 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
-import { providers } from "../data/providers";
+import { fetchProviders } from "../api/providers.api";
+import type { Provider } from "../types/provider";
+import type { SavedPlan } from "./beautyPlan/storage";
+import { mapProviders } from "../utils/providerMapper";
 import {
   ActionButton,
   Actions,
@@ -22,15 +26,7 @@ import {
   Title,
 } from "./PlanReview.styles";
 
-type ReviewPlan = {
-  selectedEvent: string;
-  date: string;
-  eventTime?: string;
-  selectedServices?: string[];
-  providerAssignments?: Record<string, { providerId: string; slot: string }>;
-  bookedServices?: Record<string, boolean>;
-  reminders?: Record<string, boolean>;
-};
+type ReviewPlan = Omit<SavedPlan, "reminders"> & Partial<Pick<SavedPlan, "reminders">>;
 
 const events: Record<string, string> = {
   wedding: "Wedding",
@@ -86,6 +82,15 @@ const formatDuration = (minutes: number) => {
 
 function PlanReview() {
   const navigate = useNavigate();
+  const [providers, setProviders] = useState<Provider[]>([]);
+
+  useEffect(() => {
+    fetchProviders()
+      .then(mapProviders)
+      .then(setProviders)
+      .catch((error) => console.error("Failed to load providers:", error));
+  }, []);
+
   const plan = loadPlan();
   const serviceDetails = (plan?.selectedServices ?? []).map((service) => {
     const assignment = plan?.providerAssignments?.[service];
