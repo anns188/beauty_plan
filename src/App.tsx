@@ -120,6 +120,7 @@
 // }
 
 // export default App
+import { Analytics } from "@vercel/analytics/react";
 import { AuthContext, useAuth, useAuthState } from "./AuthContext";
 import AuthPage from "./pages/AuthPage";
 import MyAppointments from "./pages/MyAppointments";
@@ -145,6 +146,7 @@ function App() {
         <Routes>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
           <Route element={<ProtectedRoute />}>
             <Route path="/my-appointments" element={<MyAppointments />} />
           </Route>
@@ -153,6 +155,10 @@ function App() {
           <Route path="/beauty-plan" element={<BeautyPlan />} />
           <Route path="/plan-review" element={<PlanReview />} />
         </Routes>
+        <Analytics beforeSend={(event) => {
+          const { origin, pathname } = new URL(event.url);
+          return { ...event, url: origin + pathname };
+        }} />
       </BrowserRouter>
     </AuthContext.Provider>
   );
