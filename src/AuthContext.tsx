@@ -23,10 +23,11 @@ export function rememberAppointment(userId: string, entry: Entry) {
 
 type User = { id: string; fullName: string; email: string };
 type Credentials = { email: string; password: string; fullName?: string };
+type Registration = { verificationRequired: boolean; emailAccepted: boolean };
 type Auth = {
   user: User | null;
   loading: boolean;
-  authenticate: (mode: "login" | "register", data: Credentials) => Promise<void>;
+  authenticate: (mode: "login" | "register", data: Credentials) => Promise<Registration | undefined>;
   logout: () => Promise<void>;
   checkSession: () => Promise<User | null>;
 };
@@ -39,7 +40,7 @@ export function useAuth() {
   return auth;
 }
 
-function post<T>(action: string, data?: Credentials) {
+function post<T>(action: string, data?: Credentials | { email: string } | { token: string }) {
   return request<T>(`/auth/${action}`, {
     method: "POST",
     credentials: "include",
@@ -47,6 +48,9 @@ function post<T>(action: string, data?: Credentials) {
     body: JSON.stringify(data ?? {}),
   });
 }
+
+export const verifyEmail = (token: string) => post<{ verified: boolean }>("verify-email", { token });
+export const resendVerification = (email: string) => post<void>("resend-verification", { email });
 
 async function session(signal?: AbortSignal) {
   try {
@@ -73,6 +77,7 @@ export function useAuthState() {
   }, []);
 
   async function authenticate(mode: "login" | "register", data: Credentials) {
+    if (mode === "register") return post<Registration>(mode, data);
     const result = await post<{ user: User }>(mode, data);
     version.current++;
     setUser(result.user);

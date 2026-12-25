@@ -1,4 +1,5 @@
 import { useLocation, useNavigate } from "react-router-dom";
+import styled from "styled-components";
 import { useAuth, rememberAppointment } from "../AuthContext";
 import { Fragment, useEffectEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Navbar from "../components/Navbar";
@@ -12,7 +13,9 @@ import BeautySummary from "./beautyPlan/BeautySummary";
 import { loadSavedPlan, saveStoredPlan } from "./beautyPlan/storage";
 import type { ProviderAssignments, SavedPlan } from "./beautyPlan/storage";
 import type { AppointmentDraft, ConfirmedAppointment } from "../types/appointment";
-import { ApiError } from "../api/apiClient";
+import EditAppointmentModal from "./beautyPlan/EditAppointmentModal";
+import type { ApiAppointment } from "../types/appointment";
+import { ApiError, request } from "../api/apiClient";
 import { createAppointment, updateAppointment } from "../api/appointments.api";
 import {
   Appointment,
@@ -41,8 +44,6 @@ import {
   Plan,
   PlanHeader,
   PlanTitle,
-  ProviderControls,
-  ProviderSelect,
   ReadyOptions,
   ReadyOption,
   ReadyField,
@@ -71,6 +72,60 @@ import {
   fetchProviders,
   fetchProviderAvailability,
 } from "../api/providers.api";
+
+const EventFields = styled(ScheduleFields)`
+  gap: 16px 20px;
+  &, input, select, button {
+    font-family: var(--sans);
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  > label { min-width: 0; gap: 7px; }
+  input, select { height: 48px; min-width: 0; padding: 10px 12px; }
+  select { flex: 1; padding-inline: 6px; }
+  input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+  button { min-height: 40px; padding: 7px 13px; }
+  button span { display: block; font-size: 11px; }
+  input[type="number"] { height: 40px; padding: 6px 8px; }
+`;
+
+const CustomMinutes = styled.div`
+  display: grid;
+  grid-template-columns: minmax(4.25rem, 5rem) 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  small { grid-column: 1 / -1; }
+  input:valid ~ small { display: none; }
+`;
+
+const ReadyPreview = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: var(--brand-background);
+  color: var(--brand-primary);
+  > div { display: flex; align-items: center; gap: 6px; }
+  strong {
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  strong span { font-size: 0.7em; }
+`;
+
+const salonClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Skopje", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+const AppointmentDetails = styled(AppointmentDescription)`
+  font-family: var(--sans);
+  font-variant-numeric: lining-nums tabular-nums;
+`;
 
 type Availability = { status: "loading" | "error" } | { status: "ready"; slots: string[] };
 
@@ -172,6 +227,8 @@ function BeautyPlan() {
   const [providersError, setProvidersError] = useState("");
   const [availability, setAvailability] = useState<Record<string, Availability | undefined>>({});
   const [submitting, setSubmitting] = useState<string | null>(null);
+  const [original, setOriginal] = useState<AppointmentDraft>();
+  const [editorError, setEditorError] = useState("");
   const requests = useRef<Record<string, AbortController>>({});
 
   useEffect(() => {
@@ -387,7 +444,7 @@ function BeautyPlan() {
     else if (errors.some((error) => error.includes("Not enough"))) addToast({ type: "error", title: "Not enough time between appointments", message: "Please allow enough time for travel and preparation." });
     else if (errors.some((error) => error.includes("ready-by"))) addToast({ type: "error", title: "Appointment ends too late", message: "Your appointment must finish before your ready-by time." });
   };
-  const loadAvailability = async (title: string, draft: AppointmentDraft) => {
+  const loadAvailability = async (title: string, draft: AppointmentDraft, initial = original) => {
     requests.current[title]?.abort();
     const provider = providers.find((item) => item.id === draft.providerId && item.service === title);
     if (draft.mode !== "book" || !provider || !draft.date) {
@@ -403,16 +460,31 @@ function BeautyPlan() {
         provider.providerId, draft.date, provider.serviceName, controller.signal,
       );
       if (controller.signal.aborted) return;
-      const slots = result.availableSlots;
+      let slots = result.availableSlots;
       if (!Array.isArray(slots) || result.providerId !== provider.providerId ||
-          result.date !== draft.date || result.service !== provider.serviceName) {
+          result.date !== draft.date || result.service !== provider.serviceName || result.durationMinutes !== provider.duration) {
         throw new Error("Unexpected availability response");
       }
-      const saved = confirmedAppointments[title];
-      if (saved?.appointmentId && saved.date === draft.date &&
-          providerAssignments[title]?.providerId === draft.providerId && !slots.includes(saved.time)) {
-        slots.push(saved.time);
-        slots.sort();
+      const id = confirmedAppointments[title]?.appointmentId;
+      if (id && initial?.date === draft.date &&
+          providers.find((item) => item.id === initial.providerId)?.providerId === provider.providerId) {
+        // Availability includes our own booking. Recover only working starts it alone blocks.
+        const params = new URLSearchParams({ providerId: provider.providerId, date: draft.date });
+        const [bookings, salons] = await Promise.all([
+          request<ApiAppointment[]>(`/appointments?${params}`, { signal: controller.signal }),
+          fetchProviders(),
+        ]);
+        if (controller.signal.aborted) return;
+        const day = new Date(draft.date + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+        const hours = salons.find((item) => item.id === provider.providerId)?.availableTimeSlots ?? [];
+        const starts = hours.filter((slot) => slot.dayOfWeek.toLowerCase() === day.toLowerCase()).map((slot) => slot.startTime);
+        slots = [...new Set(starts)].filter((startTime) => {
+          const end = toMinutes(startTime) + result.durationMinutes;
+          if (end > 1440 || result.durationMinutes <= 0) return false;
+          const conflicts = bookings.filter((item) => item.status === "confirmed" &&
+            toMinutes(item.startTime) < end && toMinutes(item.endTime) > toMinutes(startTime));
+          return conflicts.length ? conflicts.every((item) => item.id === id) : result.availableSlots.includes(startTime);
+        }).sort();
       }
       setAvailability((current) => ({ ...current, [title]: { status: "ready", slots } }));
     } catch {
@@ -422,9 +494,41 @@ function BeautyPlan() {
     }
   };
 
+  const openEditor = async (title: string, draft: AppointmentDraft, resumed = false) => {
+    setEditorError("");
+    setOriginal(undefined);
+    setAppointmentDrafts((current) => ({ ...current, [title]: draft }));
+    const id = confirmedAppointments[title]?.appointmentId;
+    let initial = draft;
+    if (id) {
+      requests.current[title]?.abort();
+      const controller = new AbortController();
+      requests.current[title] = controller;
+      try {
+        const current = await request<ApiAppointment>(`/appointments/${encodeURIComponent(id)}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const provider = providers.find((item) => item.providerId === current.providerId &&
+          item.serviceName === current.service && item.service === title);
+        if (!provider || current.status !== "confirmed" || current.id !== id) {
+          setEditorError("This booking or service is no longer available to edit.");
+          return;
+        }
+        initial = { mode: "book", providerId: provider.id, date: current.appointmentDate,
+          time: current.startTime, customerName: current.customerName };
+      } catch {
+        if (!controller.signal.aborted) setEditorError("Could not load your appointment. Please try again.");
+        return;
+      }
+    }
+    setOriginal(initial);
+    const active = resumed ? draft : initial;
+    setAppointmentDrafts((current) => ({ ...current, [title]: active }));
+    void loadAvailability(title, active, initial);
+  };
+
   const refreshDrafts = useEffectEvent(() => {
     for (const [title, draft] of Object.entries(appointmentDrafts)) {
-      void loadAvailability(title, draft);
+      void openEditor(title, draft, true);
     }
   });
   useEffect(() => {
@@ -448,11 +552,11 @@ function BeautyPlan() {
       date: details?.date ?? "",
       time: existing ? details?.time ?? "" : "",
     };
-    setAppointmentDrafts((current) => ({ ...current, [title]: draft }));
-    void loadAvailability(title, draft);
+    void openEditor(title, draft);
   };
 
   const updateDraft = (title: string, change: Partial<AppointmentDraft>) => {
+    setEditorError("");
     const draft = { ...appointmentDrafts[title], ...change };
     if (change.mode || "providerId" in change || "date" in change) {
       if (change.mode) {
@@ -477,9 +581,11 @@ function BeautyPlan() {
   const returnState = { plan: currentPlan(), drafts: appointmentDrafts, isSaved };
   const confirmAppointment = async (title: string, draft: AppointmentDraft, clickedAt: number) => {
     const existingId = confirmedAppointments[title]?.appointmentId;
-    if (submitting || (existingId && draft.mode !== "book")) return;
+    if (submitting || (existingId && draft.mode !== "book") || (bookedServices[title] && !existingId && draft.mode !== "existing")) return;
+    setEditorError("");
     const errors = appointmentErrors(title, draft, clickedAt);
     if (errors.length) {
+      setEditorError(errors[0]);
       showValidationToast(errors);
       return;
     }
@@ -494,10 +600,12 @@ function BeautyPlan() {
       const active = await checkSession();
       if (!active) return login();
       if (active.id !== user.id) {
+        setEditorError("Your account changed. Please sign in again.");
         addToast({ type: "warning", title: "Account changed", message: "Review your account before confirming." });
         return;
       }
     } catch {
+      setEditorError("Unable to verify your session. Please try again.");
       addToast({ type: "error", title: "Unable to verify your session", message: "Please try again." });
       return;
     } finally {
@@ -509,7 +617,7 @@ function BeautyPlan() {
       const provider = providers.find((item) => item.id === draft.providerId && item.service === title);
       const available = availability[title];
       const customerName = draft.customerName.trim();
-      if (!provider || (!existingId && !customerName) || available?.status !== "ready" || !available.slots.includes(draft.time)) return;
+      if (!provider || !customerName || available?.status !== "ready" || !available.slots.includes(draft.time)) return;
 
       setSubmitting(title);
       try {
@@ -519,17 +627,19 @@ function BeautyPlan() {
           appointmentDate: draft.date,
           startTime: draft.time,
         };
-        appointmentId = existingId
-          ? (await updateAppointment(existingId, customerName ? { ...details, customerName } : details)).id
-          : await createAppointment({ ...details, customerName });
+        if (existingId) {
+          const updated = await updateAppointment(existingId, { ...details, customerName });
+          if (updated.id !== existingId) throw new Error("Unexpected appointment");
+          appointmentId = existingId;
+          draft = { ...draft, date: updated.appointmentDate, time: updated.startTime };
+        } else {
+          appointmentId = await createAppointment({ ...details, customerName });
+        }
       } catch (error) {
         const conflict = error instanceof ApiError && error.status === 409;
-        addToast({
-          type: "error",
-          title: conflict ? "Time no longer available" : "Unable to confirm booking",
-          message: conflict ? "Choose another available time." : "Check with the provider before trying again.",
-        });
-        updateDraft(title, { time: "" });
+        setEditorError(conflict ? "This time is no longer available. Choose another slot."
+          : existingId ? "We couldn't update your appointment. Check the details and try again."
+          : "Unable to confirm booking. Check with the provider before trying again.");
         void loadAvailability(title, draft);
         return;
       } finally {
@@ -548,7 +658,10 @@ function BeautyPlan() {
       ...currentPlan(), confirmedAppointments: nextConfirmed, bookedServices: nextBooked,
       providerAssignments: nextAssignments, reminders: nextReminders,
     });
-    if (!saved && !appointmentId) return;
+    if (!saved && !appointmentId) {
+      setEditorError("Could not save the appointment in this browser. Please try again.");
+      return;
+    }
     if (!rememberAppointment(user.id, { service: title, ...nextConfirmed[title] })) {
       addToast({ type: "warning", title: "Appointment confirmed", message: "We couldn't update My Appointments in this browser." });
     }
@@ -556,17 +669,16 @@ function BeautyPlan() {
     setBookedServices(nextBooked);
     setProviderAssignments(nextAssignments);
     setReminders(nextReminders);
-    closeEditor(title);
-    if (appointmentId) void loadAvailability(title, draft);
     if (!saved) {
       addToast({ type: "warning", title: existingId ? "Appointment updated" : "Appointment booked", message: "Save your plan before leaving. Do not book again." });
     } else {
       addToast({
         type: "success",
-        title: existingId ? "Appointment updated!" : appointmentId ? "Appointment booked!" : bookedServices[title] ? "Appointment updated!" : "Appointment confirmed!",
+        title: bookedServices[title] ? "Your appointment has been updated." : appointmentId ? "Appointment booked!" : "Appointment confirmed!",
         message: "Your appointment details have been saved.",
       });
     }
+    return true;
   };
   const reminderDisabledReason = (title: string) => {
     if (!("Notification" in window)) return "This browser does not support notifications.";
@@ -599,7 +711,10 @@ function BeautyPlan() {
     appointment.provider && Number.isFinite(appointment.provider.price) ? [appointment.provider.price] : [],
   );
   const totalDuration = scheduledAppointments.reduce((total, appointment) => total + appointment.duration, 0);
-  const readyTime = date ? recommendedDateTime(date, toMinutes(eventTime) - readyBeforeMinutes) : null;
+  const readyMinutes = toMinutes(eventTime) - readyBeforeMinutes;
+  const readyTime = date ? recommendedDateTime(date, readyMinutes) : null;
+  const [readyHour, readyMinute] = (readyTime?.time ?? formatTime((readyMinutes % 1440 + 1440) % 1440)).split(":");
+  const daysBefore = Math.ceil(-readyMinutes / 1440);
 
   return (
     <Page>
@@ -651,7 +766,7 @@ function BeautyPlan() {
           <SectionLabel>02 — THE BIG DAY</SectionLabel>
           <SetupTitle>Save the date.</SetupTitle>
 
-          <ScheduleFields>
+          <EventFields>
             <Field>
               Event date
               <DateInput
@@ -664,7 +779,7 @@ function BeautyPlan() {
                 }}
               />
             </Field>
-            <Field>
+            <Field as="div" role="group" aria-label="Event starts at">
               Event starts at
               <TimePicker>
                 <TimeSelect
@@ -707,26 +822,57 @@ function BeautyPlan() {
               </TimePicker>
             </Field>
             <ReadyField>
-              <span>How long before the event would you like to be ready?</span>
-              <ReadyOptions role="group" aria-label="Ready before event">
+              <ReadyOptions role="group" aria-label="When would you like to be ready?">
                 {[{ value: 30, label: "30 minutes" }, { value: 60, label: "1 hour" }, { value: 90, label: "1.5 hours" }, { value: 120, label: "2 hours" }].map((option) => (
                   <ReadyOption key={option.value} type="button" $selected={!customReadyBefore && readyBeforeMinutes === option.value} aria-pressed={!customReadyBefore && readyBeforeMinutes === option.value} onClick={() => {
                     setCustomReadyBefore(false);
                     setReadyBeforeMinutes(option.value);
                     setIsSaved(false);
                     notifyPlanChanged();
-                  }}>{option.label}</ReadyOption>
+                  }}>
+                    {option.label} before
+                    {option.value === 60 && <span>Recommended</span>}
+                  </ReadyOption>
                 ))}
-                <ReadyOption type="button" $selected={customReadyBefore} aria-pressed={customReadyBefore} onClick={() => setCustomReadyBefore(true)}>Custom</ReadyOption>
+                <ReadyOption type="button" $selected={customReadyBefore} aria-pressed={customReadyBefore} onClick={() => setCustomReadyBefore(true)}>Custom time</ReadyOption>
               </ReadyOptions>
-              {customReadyBefore && <Field>Minutes before the event<DateInput type="number" min="0" step="5" value={readyBeforeMinutes} onChange={(event) => {
-                setReadyBeforeMinutes(Math.max(0, Number(event.target.value)));
-                setIsSaved(false);
-                notifyPlanChanged();
-              }} /></Field>}
-              <small>{readyTime ? `Ready by ${readyTime.date} · ${readyTime.time}` : "Choose an event date to see your ready-by time."}</small>
+              {customReadyBefore && (
+                <CustomMinutes>
+                  <DateInput
+                    id="ready-minutes"
+                    type="number" required min="1" max="1440" step="1"
+                    defaultValue={readyBeforeMinutes}
+                    aria-describedby="ready-error"
+                    onChange={({ currentTarget }) => {
+                      if (!currentTarget.validity.valid) return;
+                      setReadyBeforeMinutes(currentTarget.valueAsNumber);
+                      setIsSaved(false);
+                      notifyPlanChanged();
+                    }}
+                    onBlur={({ currentTarget }) => {
+                      if (!currentTarget.validity.valid) currentTarget.value = String(readyBeforeMinutes);
+                    }}
+                  />
+                  <label htmlFor="ready-minutes">minutes before the event</label>
+                  <small id="ready-error" role="alert">Enter 1–1,440 whole minutes. The last valid time still applies.</small>
+                </CustomMinutes>
+              )}
+              <ReadyPreview role="status" aria-atomic="true">
+                <div>
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 6v6l4 2" />
+                  </svg>
+                  Ready by
+                </div>
+                <strong>
+                  {Number(readyHour) % 12 || 12}:{readyMinute} <span>{Number(readyHour) < 12 ? "AM" : "PM"}</span>
+                  {daysBefore > 0 && <small> · {daysBefore === 1 ? "Previous day" : `${daysBefore} days earlier`}</small>}
+                </strong>
+                <small>We'll plan your beauty appointments around this time.</small>
+              </ReadyPreview>
             </ReadyField>
-          </ScheduleFields>
+          </EventFields>
         </BeautySection>
 
         <BeautySection>
@@ -836,20 +982,18 @@ function BeautyPlan() {
                 const nextStart = next && displayedStart(next.title);
                 const breakMinutes = end && nextStart && start && start.toDateString() === nextStart.toDateString() ? Math.floor((nextStart.getTime() - end.getTime()) / 60000) : null;
                 const draft = appointmentDrafts[title];
-                const editingBooking = Boolean(confirmedAppointments[title]?.appointmentId);
+                const editing = Boolean(bookedServices[title]);
                 const booking = draft?.mode === "book";
                 const options = draft ? providers.filter((provider) => provider.service === title) : [];
                 const available = availability[title];
                 const slots = booking && available?.status === "ready"
-                  ? available.slots.filter((time) => (parseAppointmentDate(draft.date, time)?.getTime() ?? 0) > now)
+                  ? available.slots.filter((time) => `${draft.date} ${time}` > salonClock.format(now) && !appointmentErrors(title, { ...draft, time }).length)
                   : [];
                 const shownDate = bookedServices[title] ? confirmedAppointments[title]?.date : start ? recommendedDateTime(date, recommendedTimes[title].start)?.date : undefined;
                 const warning = shownDate ? rangeWarning(title, shownDate) : "";
                 const reminderReason = reminderDisabledReason(title);
                 const validConfirmed = Boolean(bookedServices[title] && appointmentErrors(title).length === 0);
                 const draftErrors = draft ? appointmentErrors(title, draft) : [];
-                const dateInvalid = draftErrors.some((error) => error.includes("appointment date"));
-                const timeInvalid = draftErrors.some((error) => error.includes("appointment time") || error.includes("appointment date and time") || error.includes("future") || error.includes("ready-by") || error.includes("Overlaps") || error.includes("Not enough"));
                 const previousStart = index > 0 ? displayedStart(timelineAppointments[index - 1].title) : null;
                 const showDay = !previousStart || !start || start.toDateString() !== previousStart.toDateString();
                 return <Fragment key={title}>
@@ -866,82 +1010,39 @@ function BeautyPlan() {
                       {appointment.title}
                     </AppointmentTitle>
                     <AppointmentDescription>{validConfirmed ? <><span className="confirmation-check" aria-hidden="true">✓</span> Confirmed</> : bookedServices[title] ? "Needs reconfirmation" : recommendationsUnavailable ? "No suitable time found" : "Recommended"}</AppointmentDescription>
-                    {draft && <AppointmentDescription><strong>Editing appointment — Unsaved changes</strong></AppointmentDescription>}
-                    {draft && bookedServices[title] && confirmedAppointments[title] && <AppointmentDescription>Previously confirmed: {confirmedAppointments[title].date} at {confirmedAppointments[title].time}</AppointmentDescription>}
                     {bookedServices[title] && !validConfirmed && <ScheduleNote $warning>⚠ Needs reconfirmation. Previously confirmed: {confirmedAppointments[title]?.date} {confirmedAppointments[title]?.time}</ScheduleNote>}
 
-                    <AppointmentDescription>
-                      {appointment.description} · {appointment.duration} min
-                    </AppointmentDescription>
-                    <AppointmentDescription>
-                      {appointment.provider ? `${appointment.provider.name} · €${appointment.provider.price}` : "No preferred provider"}
-                    </AppointmentDescription>
+                    {editing ? (
+                      <AppointmentDetails>
+                        {appointment.provider ? `${appointment.provider.name} · ${appointment.provider.serviceName}` : "No preferred provider"}
+                        <br />
+                        {confirmedAppointments[title]?.date} · {confirmedAppointments[title]?.time} · {appointment.duration} min · {appointment.provider ? `€${appointment.provider.price}` : "Price unavailable"}
+                      </AppointmentDetails>
+                    ) : <>
+                      <AppointmentDescription>{appointment.description} · {appointment.duration} min</AppointmentDescription>
+                      <AppointmentDescription>
+                        {appointment.provider ? `${appointment.provider.name} · €${appointment.provider.price}` : "No preferred provider"}
+                      </AppointmentDescription>
+                    </>}
                     {!warning && !(validConfirmed && recommendedDaysBefore[title].max === 0) && <AppointmentDescription>
                       Recommended: {recommendedDaysBefore[title].max === 0 ? "event day" : `${recommendedDaysBefore[title].min}–${recommendedDaysBefore[title].max} days before the event`}
                     </AppointmentDescription>}
-                    {!draft && warning && <ScheduleNote $warning>⚠ {warning}</ScheduleNote>}
-
-                    {draft && <ProviderControls>
-                      <label>
-                        Appointment type
-                        <ProviderSelect disabled={editingBooking} value={draft.mode} onChange={(event) =>
-                          updateDraft(title, { mode: event.target.value === "book" ? "book" : "existing" })
-                        }>
-                          <option value="book">Book through BeautyPlan</option>
-                          <option value="existing">I already have an appointment</option>
-                        </ProviderSelect>
-                      </label>
-                      <label>
-                        {booking ? "Provider and service" : "Provider (optional)"}
-                        <ProviderSelect required={booking} value={draft.providerId}
-                          onChange={(event) => updateDraft(title, { providerId: event.target.value })}>
-                          <option value="">{booking ? "Choose a provider and service" : "No preferred provider"}</option>
-                          {options.map((provider) => (
-                            <option key={provider.id} value={provider.id}>
-                              {provider.name} · {provider.serviceName} · €{provider.price}
-                            </option>
-                          ))}
-                        </ProviderSelect>
-                      </label>
-                      {booking && !providersLoading && !providersError && !options.length &&
-                        <ScheduleNote role="status">No providers offer this service yet.</ScheduleNote>}
-                      {booking && <label>
-                        Customer name {editingBooking && "(leave blank to keep current name)"}
-                        <DateInput type="text" autoComplete="name" required={!editingBooking} value={draft.customerName}
-                          onChange={(event) => updateDraft(title, { customerName: event.target.value })} />
-                      </label>}
-                      <label>
-                        Appointment date
-                        <DateInput type="date" required value={draft.date} aria-invalid={dateInvalid}
-                          onChange={(event) => updateDraft(title, { date: event.target.value })} />
-                      </label>
-                      {!booking ? <label>
-                        Appointment time
-                        <DateInput type="time" required value={draft.time} aria-invalid={timeInvalid}
-                          onChange={(event) => updateDraft(title, { time: event.target.value })} />
-                      </label> : draft.providerId && draft.date && (
-                        available?.status === "loading" ? <ScheduleNote role="status">Loading available times...</ScheduleNote>
-                        : available?.status === "error" ? <ScheduleNote $warning role="alert">
-                          Unable to load available times.
-                          <BookingButton type="button" $booked={false} onClick={() => void loadAvailability(title, draft)}>Retry</BookingButton>
-                        </ScheduleNote>
-                        : slots.length ? <label>
-                          Available times
-                          <ProviderSelect required value={slots.includes(draft.time) ? draft.time : ""} aria-invalid={timeInvalid}
-                            onChange={(event) => updateDraft(title, { time: event.target.value })}>
-                            <option value="">Choose a time</option>
-                            {slots.map((slot) => <option key={slot} value={slot}>{slot}</option>)}
-                          </ProviderSelect>
-                        </label> : <ScheduleNote role="status">No available appointments for this date.</ScheduleNote>
-                      )}
-                    </ProviderControls>}
-
-                    {(draft ? draftErrors.filter((error) => draft.time || error !== "Enter a valid appointment time.") : bookedServices[title] ? appointmentErrors(title) : []).map((error) => (
-                      <ScheduleNote key={error} $error role="alert">⛔ {error}</ScheduleNote>
+                    {warning && <ScheduleNote $warning>⚠ {warning}</ScheduleNote>}
+                    {editing && appointmentErrors(title).map((error) => (
+                      <ScheduleNote key={error} $error role="alert">{error}</ScheduleNote>
                     ))}
-                    {draft && rangeWarning(title, draft.date) && <ScheduleNote $warning>⚠ {rangeWarning(title, draft.date)}</ScheduleNote>}
-
-                    {!draft && <ReminderButton
+                    {draft && <EditAppointmentModal
+                      title={title} editing={editing} draft={draft} original={original}
+                      providers={options} providersError={providersError}
+                      status={available?.status} slots={slots}
+                      errors={draftErrors} warning={rangeWarning(title, draft.date)}
+                      error={editorError} busy={Boolean(submitting)} loading={loading || providersLoading}
+                      onChange={(change) => updateDraft(title, change)}
+                      onRetry={() => original ? void loadAvailability(title, draft) : void openEditor(title, draft)}
+                      onClose={() => closeEditor(title)}
+                      onSave={() => confirmAppointment(title, draft, Date.now())}
+                    />}
+                    <ReminderButton
                       type="button"
                       $enabled={Boolean(reminders[appointment.title])}
                       disabled={
@@ -954,26 +1055,17 @@ function BeautyPlan() {
                       {reminders[appointment.title]
                         ? "🔔 Reminder set"
                         : "🔔 Remind me"}
-                    </ReminderButton>}
-                    {draft ? <>
-                      <BookingButton type="button" $booked={false}
-                        disabled={loading || Boolean(submitting) || (booking && ((!editingBooking && !draft.customerName.trim()) || !slots.includes(draft.time) || draftErrors.length > 0))}
-                        aria-disabled={loading || draftErrors.length > 0 || Boolean(submitting)}
-                        onClick={() => void confirmAppointment(title, draft, Date.now())}>
-                        {submitting === title ? (editingBooking ? "Saving..." : "Booking...") : editingBooking ? "Save changes" : booking ? "Book appointment" : "Confirm existing appointment"}
-                      </BookingButton>
-                      <BookingButton type="button" $booked={false} disabled={Boolean(submitting)} onClick={() => {
-                        closeEditor(title);
-                        addToast({ type: "info", title: "Editing cancelled", message: "Your saved appointment remains unchanged." });
-                      }}>Cancel editing</BookingButton>
-                    </> : (
-                      <BookingButton type="button" $booked={Boolean(bookedServices[title])}
-                        onClick={() => editAppointment(title)}>
-                        {bookedServices[title] ? "✎ Edit" : "Add appointment"}
-                      </BookingButton>
-                    )}
-                    {!draft && reminderReason && !reminders[title] && <AppointmentDescription>{reminderReason}</AppointmentDescription>}
-                    {!draft && index === 0 && <ReminderInfo><summary>About reminders</summary><p>Browser reminders are not guaranteed when the browser or application is closed.</p></ReminderInfo>}
+                    </ReminderButton>
+                    <BookingButton type="button" $booked={false} disabled={providersLoading}
+                      aria-haspopup="dialog" onClick={() => editAppointment(title)}>
+                      {editing ? <>
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" style={{ verticalAlign: "middle" }}>
+                          <path d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4" />
+                        </svg> Edit appointment
+                      </> : "Add appointment"}
+                    </BookingButton>
+                    {reminderReason && !reminders[title] && <AppointmentDescription>{reminderReason}</AppointmentDescription>}
+                    {index === 0 && <ReminderInfo><summary>About reminders</summary><p>Browser reminders are not guaranteed when the browser or application is closed.</p></ReminderInfo>}
                   </Appointment>
                 </TimelineItem>
                 {breakMinutes !== null && breakMinutes >= 0 && <BreakSeparator><span>{breakMinutes >= 60 ? `${Math.floor(breakMinutes / 60)}h${breakMinutes % 60 ? ` ${breakMinutes % 60}min` : ""} free time` : `${breakMinutes} min · travel & preparation`}</span></BreakSeparator>}
