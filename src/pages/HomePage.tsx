@@ -185,7 +185,7 @@ function Home() {
             you need for your special day in one beautiful plan.
           </Description>
 
-          <Button to="/beauty-plan">
+          <Button to="/beauty-plan" state={{ newPlan: true }}>
             Create my Beauty Plan →
           </Button>
 

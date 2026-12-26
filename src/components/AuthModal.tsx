@@ -1,59 +1,59 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
-import styled from "styled-components";
+import styled, { keyframes } from "styled-components";
 import { resendVerification, useAuth, verifyEmail } from "../AuthContext";
 import { ApiError } from "../api/apiClient";
-import loginPhoto from "../assets/editorial-makeup.jpg";
-import registerPhoto from "../assets/editorial-hair.jpg";
 
-const Spread = styled.main`
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  min-height: 100svh;
-  background: var(--brand-background);
-  text-align: left;
+const enter = keyframes`
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+`;
+
+const Dialog = styled.dialog`
+  box-sizing: border-box;
+  width: min(540px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 28px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--brand-card);
   color: var(--brand-primary);
-  img { width: 100%; height: 100%; min-height: 0; object-fit: cover; position: absolute; inset: 0; }
-  figure { position: relative; margin: 0; }
-  section { display: grid; grid-template-rows: auto 1fr; min-width: 0; padding: 36px clamp(24px, 6vw, 110px); }
-  header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-  a { color: inherit; text-underline-offset: 4px; }
-  header a { text-decoration: none; }
-  header a:first-child { font: 600 30px var(--font-serif); letter-spacing: -1px; }
-  header a:last-child { font-size: 13px; color: var(--brand-secondary); }
-  header a:last-child:hover { text-decoration: underline; }
-  a:focus-visible, button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 3px; }
-  @media (max-width: 760px) {
-    grid-template-columns: 1fr;
-    grid-template-rows: clamp(135px, 24svh, 250px) auto;
-    section { padding: 18px clamp(20px, 6vw, 44px); }
-    header a:first-child { font-size: 26px; }
+  font: 14px/1.45 var(--sans);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-align: left;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: ${enter} 180ms ease-out;
+  &::backdrop { background: rgb(45 19 24 / 40%); }
+  h2 { font: 600 32px/1.1 var(--heading); margin: 0 24px 6px 0; }
+  p { margin: 6px 0; }
+  button, input, select { font-family: var(--sans); font-variant-numeric: lining-nums tabular-nums; }
+  button { cursor: pointer; color: inherit; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+  > button:first-child {
+    position: absolute; right: 12px; top: 14px; width: 44px; height: 44px;
+    background: transparent; border: 0; font-size: 24px;
   }
+  @media (max-width: 600px) {
+    margin: auto 0 0;
+    max-width: none;
+    width: 100%;
+    border-radius: 22px 22px 0 0;
+    padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
+    h2 { font-size: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) { animation: none; }
 `;
 
 const Form = styled.form`
-  width: 100%;
-  max-width: 400px;
-  margin: auto;
-  padding: clamp(28px, 5svh, 52px) 0;
-  font-size: 15px;
-  h1 { font-size: clamp(42px, 4.4vw, 68px); line-height: 1; margin: 0 0 32px; }
-  h1 span {
-    color: var(--brand-primary);
-    font-size: 0.38em;
-    line-height: 0;
-    vertical-align: 0.75em;
-    letter-spacing: normal;
-  }
-  h1.login { font-size: clamp(36px, 4vw, 56px); margin-bottom: 10px; }
-  h1 + p { margin: 0 0 28px; text-align: left; color: var(--brand-secondary); }
   small { display: block; margin-top: 6px; line-height: 1.5; }
-  label { display: block; margin-top: 18px; font-weight: 500; }
+  label { display: block; margin-top: 12px; color: var(--brand-secondary); }
   div { position: relative; margin-top: 6px; }
   input {
-    box-sizing: border-box; width: 100%; padding: 14px 16px;
+    box-sizing: border-box; width: 100%; height: 44px; padding: 10px 12px;
     border: var(--border-subtle); border-radius: 12px;
-    background: #fffaf3; color: inherit; font: 16px var(--font-body);
+    background: var(--brand-background); color: inherit; font: 16px var(--font-body);
   }
   input:focus {
     border-color: var(--brand-primary);
@@ -69,17 +69,14 @@ const Form = styled.form`
     &:hover { color: var(--brand-primary); }
     &:focus-visible { outline-offset: -3px; }
   }
-  @media (max-width: 760px) {
-    padding: 28px 0 8px;
-    h1 + p { margin-bottom: 22px; }
-    label { margin-top: 14px; }
-  }
-  button[type="submit"], button.primary, a.primary {
-    display: block; box-sizing: border-box; text-align: center; text-decoration: none;
-    width: 100%; border-radius: 30px; margin: 26px 0 8px; padding: 14px;
-    background: var(--brand-primary); color: var(--brand-card);
+  button.primary {
+    width: 100%; min-height: 44px; padding: 8px; margin-top: 22px;
+    border: 1px solid var(--brand-primary); border-radius: 24px;
+    background: var(--brand-primary); color: var(--brand-background);
     &:hover { background: var(--brand-hover); }
-    &:disabled { cursor: wait; opacity: .7; }
+  }
+  button.switch {
+    padding: 0; background: transparent; text-decoration: underline; text-underline-offset: 4px;
   }
   button.resend {
     display: block; margin: 16px auto; padding: 8px;
@@ -155,7 +152,7 @@ function Resend({ email, initialWait = 0 }: { email?: string; initialWait?: numb
   </form>;
 }
 
-function VerifyEmail() {
+function VerifyEmail({ onLogin }: { onLogin: () => void }) {
   const [status, setStatus] = useState<"loading" | "success" | "invalid" | "network" | "limited">("loading");
   const token = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -194,54 +191,87 @@ function VerifyEmail() {
   }[status];
   return <Form as="article">
     <div role="status" aria-atomic="true">
-      <h1 className="login">{heading}</h1>
+      <h2 id="auth-heading">{heading}</h2>
       <p>{copy}</p>
     </div>
     {status === "invalid" && <Resend />}
     {(status === "network" || status === "limited") &&
       <button type="button" className="primary" onClick={() => setStatus("loading")}>Try again</button>}
-    {status !== "loading" && <Link replace className="primary" to="/login">Continue to login</Link>}
+    {status !== "loading" && <button type="button" className="primary" onClick={onLogin}>Continue to login</button>}
   </Form>;
 }
 
-export default function AuthPage({ mode }: { mode: "register" | "login" | "verify-email" }) {
-  return <Spread>
-    <figure><img src={mode === "login" ? loginPhoto : registerPhoto} alt="" /></figure>
-    <section>
-      <header>
-        <Link to="/">BeautyPlan</Link>
-        <Link to="/"><span aria-hidden="true">← </span>Back to home</Link>
-      </header>
-      {mode === "verify-email" ? <VerifyEmail /> : <AuthForm key={mode} mode={mode} />}
-    </section>
-  </Spread>;
+type AuthMode = "login" | "register" | "verify-email";
+
+export default function AuthModal({ initialMode = "login", loginMessage, onClose, onAuthenticated = onClose }: {
+  initialMode?: AuthMode;
+  loginMessage?: string;
+  onClose: () => void;
+  onAuthenticated?: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [mode, setMode] = useState(initialMode);
+
+  useLayoutEffect(() => {
+    const node = dialog.current!;
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    node.showModal();
+    return () => {
+      node.close();
+      root.style.overflow = overflow;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    dialog.current!.scrollTop = 0;
+    dialog.current!.querySelector("input")?.focus({ preventScroll: true });
+  }, [mode]);
+
+  return (
+    <Dialog ref={dialog} aria-labelledby="auth-heading"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
+      }}>
+      <button type="button" aria-label="Close modal" onClick={onClose}>&times;</button>
+      {mode === "verify-email"
+        ? <VerifyEmail onLogin={() => setMode("login")} />
+        : <AuthForm key={mode} mode={mode} onSwitch={setMode} loginMessage={loginMessage} onAuthenticated={onAuthenticated} />}
+    </Dialog>
+  );
 }
 
-function AuthForm({ mode }: { mode: "register" | "login" }) {
+function AuthForm({ mode, onSwitch, loginMessage, onAuthenticated }: {
+  mode: "register" | "login";
+  onSwitch: (mode: "register" | "login") => void;
+  loginMessage?: string;
+  onAuthenticated: () => void;
+}) {
   const registering = mode === "register";
   const { user, loading, authenticate } = useAuth();
-  const { state } = useLocation();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState<{ email: string; accepted?: boolean }>();
   const action = registering ? "Create account" : "Log in";
 
-  if (user) {
-    const from = state?.from;
-    const destination = typeof from === "string" && /^\/(?![/\\])/.test(from) ? from : "/";
-    return <Navigate replace to={destination} state={state?.resume} />;
-  }
+  useEffect(() => {
+    if (user) onAuthenticated();
+  }, [user, onAuthenticated]);
 
   if (registering && pending) return <Form as="article">
-    <h1 className="login">Check your inbox<span aria-hidden="true">&nbsp;✦</span></h1>
+    <h2 id="auth-heading" tabIndex={-1} autoFocus>Check your inbox</h2>
     <p role="status">
       {pending.accepted ? "We sent a verification link to " : "Your account was created, but we couldn't send a verification link to "}
       <strong>{pending.email}</strong>.
       {pending.accepted ? " Open the link to verify your email before signing in." : " Please request a new link when the countdown ends."}
     </p>
     <Resend email={pending.email} initialWait={60} />
-    <Link replace state={state} className="primary" to="/login">Continue to login</Link>
+    <button type="button" className="primary" onClick={() => onSwitch("login")}>Continue to login</button>
   </Form>;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -279,8 +309,8 @@ function AuthForm({ mode }: { mode: "register" | "login" }) {
   }
 
   return <Form onSubmit={submit} aria-busy={busy}>
-        <h1 className={registering ? undefined : "login"}>{registering ? "Create your account" : "Welcome back"}<span aria-hidden="true">&nbsp;✦</span></h1>
-        {!registering && <p>Your beauty journey continues here.</p>}
+        <h2 id="auth-heading">{registering ? "Create your account" : "Welcome back"}</h2>
+        {!registering && <p>{loginMessage ?? "Your beauty journey continues here."}</p>}
         {registering && <>
           <label htmlFor="fullName">Full name</label>
           <div><input id="fullName" name="fullName" autoComplete="name" required maxLength={100} /></div>
@@ -306,13 +336,13 @@ function AuthForm({ mode }: { mode: "register" | "login" }) {
         {registering && <small id="password-guidance">Use at least 12 characters.</small>}
         {error && <p role="alert">{error}</p>}
         {pending && <Resend email={pending.email} />}
-        <button type="submit" disabled={busy || loading}>
+        <button type="submit" className="primary" disabled={busy || loading}>
           {loading ? "Checking session…" : busy ? registering ? "Creating account…" : "Logging in…" : action}
         </button>
         <p>{registering ? "Already have an account?" : "New to BeautyPlan?"}{" "}
-          <Link replace state={state} to={registering ? "/login" : "/register"}>
-            {registering ? "Log in" : "Register"}
-          </Link>
+          <button type="button" className="switch" disabled={busy} onClick={() => onSwitch(registering ? "login" : "register")}>
+            {registering ? "Log in" : "Sign up"}
+          </button>
         </p>
   </Form>;
 }

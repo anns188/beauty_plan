@@ -1,7 +1,8 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useAuth, rememberAppointment } from "../AuthContext";
-import { Fragment, useEffectEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffectEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import AuthModal from "../components/AuthModal";
 import Navbar from "../components/Navbar";
 import heroPhoto from "../assets/beautyplan-hero.jpg";
 import weddingPhoto from "../assets/beautyplan-wedding.jpg";
@@ -10,8 +11,8 @@ import birthdayPhoto from "../assets/beautyplan-birthday.jpg";
 import otherPhoto from "../assets/beautyplan-other.jpg";
 import { ToastList, useToasts } from "../components/Toast";
 import BeautySummary from "./beautyPlan/BeautySummary";
-import { loadSavedPlan, saveStoredPlan } from "./beautyPlan/storage";
-import type { ProviderAssignments, SavedPlan } from "./beautyPlan/storage";
+import { cacheEditor, isCompletedPlan, loadEditor, loadPlanner, saveStoredPlan, storeDraft } from "./beautyPlan/storage";
+import type { PlannerResume, ProviderAssignments, SavedPlan } from "./beautyPlan/storage";
 import type { AppointmentDraft, ConfirmedAppointment } from "../types/appointment";
 import EditAppointmentModal from "./beautyPlan/EditAppointmentModal";
 import type { ApiAppointment } from "../types/appointment";
@@ -215,13 +216,88 @@ const buildSchedule = (
     });
 };
 
+const DraftDialog = styled.dialog`
+  box-sizing: border-box;
+  width: min(480px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  padding: 28px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--brand-card);
+  color: var(--brand-primary);
+  text-align: left;
+  font: 14px/1.45 var(--sans);
+  &::backdrop { background: rgb(45 19 24 / 40%); }
+  h2 { font: 600 32px/1.1 var(--heading); margin: 0 0 8px; }
+  footer { display: flex; gap: 10px; margin-top: 22px; }
+  button {
+    flex: 1; min-height: 44px; padding: 8px; font: inherit; cursor: pointer;
+    color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 24px;
+  }
+  button:first-child { background: var(--brand-primary); color: var(--brand-background); }
+  button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+  @media (max-width: 600px) {
+    margin: auto 0 0; max-width: none; width: 100%; border-radius: 22px 22px 0 0;
+    padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
+    h2 { font-size: 28px; }
+  }
+`;
+
+function NewPlan() {
+  const navigate = useNavigate();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [{ plan }] = useState(loadPlanner);
+  const unfinished = plan && !isCompletedPlan(plan);
+  const [failed, setFailed] = useState(false);
+  const openPlanner = () => navigate("/beauty-plan", { replace: true, state: null });
+  const startFresh = () => {
+    if (!storeDraft(null)) return setFailed(true);
+    cacheEditor();
+    openPlanner();
+  };
+  const start = useEffectEvent(startFresh);
+  useEffect(() => {
+    if (unfinished) return;
+    const frame = requestAnimationFrame(() => start());
+    return () => cancelAnimationFrame(frame);
+  }, [unfinished]);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    node.showModal();
+    return () => node.close();
+  }, [unfinished, failed]);
+
+  if (!unfinished && !failed) return null;
+  return <Page>
+    <Navbar />
+    <DraftDialog ref={dialog} aria-labelledby="draft-heading" aria-describedby="draft-description"
+      onCancel={event => { event.preventDefault(); openPlanner(); }}>
+      <h2 id="draft-heading">{unfinished ? "Continue your beauty plan?" : "Start a new plan"}</h2>
+      <p id="draft-description">Starting fresh replaces your draft. Saved appointments and completed plans will stay safe.</p>
+      {failed && <p role="alert">Could not reset your draft. Check your browser storage and try again.</p>}
+      <footer>
+        <button type="button" onClick={openPlanner}>Continue plan</button>
+        <button type="button" onClick={startFresh}>Start fresh</button>
+      </footer>
+    </DraftDialog>
+  </Page>;
+}
+
 function BeautyPlan() {
+  const location = useLocation();
+  // A creation request unmounts the old planner even when the URL hasn't changed.
+  return location.state?.newPlan ? <NewPlan /> : <Planner key={location.state?.plannerKey ?? location.key} />;
+}
+
+function Planner() {
   const { user, loading, checkSession } = useAuth();
+  const [pendingSave, setPendingSave] = useState<string | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const resume = location.state as {
-    plan: SavedPlan; drafts: Record<string, AppointmentDraft>; isSaved: boolean;
-  } | null;
+  const resume = useMemo<PlannerResume | null>(() =>
+    location.state?.plan ? location.state : loadEditor(location.key), [location]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [providersLoading, setProvidersLoading] = useState(true);
   const [providersError, setProvidersError] = useState("");
@@ -249,9 +325,12 @@ function BeautyPlan() {
       });
   }, []);
   const { toasts, addToast, dismissToast } = useToasts();
-  const [savedPlan, setSavedPlan] = useState(() => resume?.plan ?? loadSavedPlan());
+  const [initial] = useState(loadPlanner);
+  // Editing the last saved plan from My Appointments must not replace a newer draft.
+  const [editingSaved] = useState(() => Boolean(resume?.isSaved && !initial.isSaved));
+  const savedPlan = resume?.plan ?? initial.plan;
   const [selectedEvent, setSelectedEvent] = useState(
-    savedPlan?.selectedEvent ?? "wedding",
+    savedPlan?.selectedEvent ?? "",
   );
   const [date, setDate] = useState(savedPlan?.date ?? "");
   const [eventTime, setEventTime] = useState(savedPlan?.eventTime ?? "18:00");
@@ -266,7 +345,7 @@ function BeautyPlan() {
     () => ![30, 60, 90, 120].includes(savedPlan?.readyBeforeMinutes ?? 60),
   );
   const [selectedServices, setSelectedServices] = useState(
-    savedPlan?.selectedServices ?? appointments.map((appointment) => appointment.title),
+    savedPlan?.selectedServices ?? (savedPlan ? appointments.map((appointment) => appointment.title) : []),
   );
   const [providerAssignments, setProviderAssignments] = useState<ProviderAssignments>(
     savedPlan?.providerAssignments ?? {},
@@ -289,7 +368,7 @@ function BeautyPlan() {
     return confirmed;
   });
   const [appointmentDrafts, setAppointmentDrafts] = useState<Record<string, AppointmentDraft>>(resume?.drafts ?? {});
-  const [isSaved, setIsSaved] = useState(resume?.isSaved ?? Boolean(savedPlan));
+  const [isSaved, setIsSaved] = useState(resume?.isSaved ?? initial.isSaved);
   const [eventHour, eventMinute] = eventTime.split(":").map(Number);
   const displayHour = eventHour % 12 || 12;
   const period = eventHour >= 12 ? "PM" : "AM";
@@ -408,7 +487,7 @@ function BeautyPlan() {
     }
   };
 
-  const currentPlan = (): SavedPlan => ({
+  const currentPlan = useMemo<SavedPlan>(() => ({
       selectedEvent,
       date,
       eventTime,
@@ -419,10 +498,28 @@ function BeautyPlan() {
       bookedServices,
       providerAssignments,
       confirmedAppointments,
+    }), [selectedEvent, date, eventTime, bufferMinutes, readyBeforeMinutes, selectedServices,
+      reminders, bookedServices, providerAssignments, confirmedAppointments]);
+  useEffect(() => {
+    if (isSaved || editingSaved) return;
+    const changed = currentPlan.selectedEvent || currentPlan.date || currentPlan.eventTime !== "18:00" ||
+      currentPlan.bufferMinutes !== 15 || currentPlan.readyBeforeMinutes !== 60 ||
+      currentPlan.selectedServices?.length || Object.keys(currentPlan.confirmedAppointments ?? {}).length;
+    storeDraft(changed ? currentPlan : null);
+  }, [currentPlan, isSaved, editingSaved]);
+
+  useEffect(() => {
+    cacheEditor();
+    if (!Object.keys(appointmentDrafts).length) return;
+    const rememberEditor = () => cacheEditor(location.key, {
+      plan: currentPlan, drafts: appointmentDrafts, original, isSaved,
     });
+    window.addEventListener("pagehide", rememberEditor);
+    return () => window.removeEventListener("pagehide", rememberEditor);
+  }, [location.key, currentPlan, appointmentDrafts, original, isSaved]);
+
   const persistPlan = (plan: SavedPlan) => {
-    if (saveStoredPlan(plan)) {
-      setSavedPlan(plan);
+    if (saveStoredPlan(plan, !editingSaved)) {
       setIsSaved(true);
       return true;
     }
@@ -431,7 +528,7 @@ function BeautyPlan() {
     return false;
   };
   const savePlan = () => {
-    const success = persistPlan(currentPlan());
+    const success = persistPlan(currentPlan);
     if (success) addToast({ type: "success", title: "Beauty plan saved!", message: "Your beauty journey is one step closer. ♡" });
     return success;
   };
@@ -499,7 +596,7 @@ function BeautyPlan() {
     setOriginal(undefined);
     setAppointmentDrafts((current) => ({ ...current, [title]: draft }));
     const id = confirmedAppointments[title]?.appointmentId;
-    let initial = draft;
+    let initial = resumed ? resume?.original ?? draft : draft;
     if (id) {
       requests.current[title]?.abort();
       const controller = new AbortController();
@@ -535,7 +632,10 @@ function BeautyPlan() {
     if (!resume || providersLoading) return;
     const frame = requestAnimationFrame(() => {
       refreshDrafts();
-      navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
+      // Consume the resume payload without remounting the editor we just restored.
+      navigate(location.pathname + location.search + location.hash, {
+        replace: true, state: { plannerKey: location.state?.plannerKey ?? location.key },
+      });
     });
     return () => cancelAnimationFrame(frame);
   }, [resume, providersLoading, navigate, location]);
@@ -578,7 +678,6 @@ function BeautyPlan() {
     });
   };
 
-  const returnState = { plan: currentPlan(), drafts: appointmentDrafts, isSaved };
   const confirmAppointment = async (title: string, draft: AppointmentDraft, clickedAt: number) => {
     const existingId = confirmedAppointments[title]?.appointmentId;
     if (submitting || (existingId && draft.mode !== "book") || (bookedServices[title] && !existingId && draft.mode !== "existing")) return;
@@ -590,15 +689,17 @@ function BeautyPlan() {
       return;
     }
 
-    const login = () => navigate("/login", {
-      state: { from: location.pathname + location.search + location.hash, resume: returnState },
-    });
+    const login = () => setPendingSave(title);
     if (loading) return;
     if (!user) return login();
     setSubmitting(title);
     try {
       const active = await checkSession();
-      if (!active) return login();
+      if (!active) {
+        if (!pendingSave) return login();
+        setEditorError("Unable to verify your session. Please try again.");
+        return;
+      }
       if (active.id !== user.id) {
         setEditorError("Your account changed. Please sign in again.");
         addToast({ type: "warning", title: "Account changed", message: "Review your account before confirming." });
@@ -655,7 +756,7 @@ function BeautyPlan() {
     const nextAssignments = { ...providerAssignments, [title]: { providerId: draft.providerId, slot: draft.time } };
     const nextReminders = changed ? { ...reminders, [title]: false } : reminders;
     const saved = persistPlan({
-      ...currentPlan(), confirmedAppointments: nextConfirmed, bookedServices: nextBooked,
+      ...currentPlan, confirmedAppointments: nextConfirmed, bookedServices: nextBooked,
       providerAssignments: nextAssignments, reminders: nextReminders,
     });
     if (!saved && !appointmentId) {
@@ -679,6 +780,15 @@ function BeautyPlan() {
       });
     }
     return true;
+  };
+  const resumeSave = async (title: string) => {
+    try {
+      if (bookedServices[title] && await confirmAppointment(title, appointmentDrafts[title], Date.now())) {
+        closeEditor(title);
+      }
+    } finally {
+      setPendingSave(null);
+    }
   };
   const reminderDisabledReason = (title: string) => {
     if (!("Notification" in window)) return "This browser does not support notifications.";
@@ -718,7 +828,12 @@ function BeautyPlan() {
 
   return (
     <Page>
-      <Navbar resume={returnState} />
+      <Navbar />
+      {pendingSave && !submitting && <AuthModal
+        loginMessage={bookedServices[pendingSave] ? "Log in to save your changes." : undefined}
+        onClose={() => setPendingSave(null)}
+        onAuthenticated={() => void resumeSave(pendingSave)}
+      />}
       <ToastList toasts={toasts} onRemove={dismissToast} />
 
       <Container inert={Boolean(submitting)}>
@@ -936,7 +1051,7 @@ function BeautyPlan() {
 
             <EventLabel>
               {selectedEventName}
-              {date ? ` · ${date}` : ""}
+              {date ? `${selectedEventName ? " · " : ""}${date}` : ""}
               {date ? ` · ${eventTime}` : ""}
             </EventLabel>
           </PlanHeader>
@@ -1031,7 +1146,7 @@ function BeautyPlan() {
                     {editing && appointmentErrors(title).map((error) => (
                       <ScheduleNote key={error} $error role="alert">{error}</ScheduleNote>
                     ))}
-                    {draft && <EditAppointmentModal
+                    {draft && !pendingSave && <EditAppointmentModal
                       title={title} editing={editing} draft={draft} original={original}
                       providers={options} providersError={providersError}
                       status={available?.status} slots={slots}

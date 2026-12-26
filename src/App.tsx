@@ -120,22 +120,34 @@
 // }
 
 // export default App
+import { useState } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { AuthContext, useAuth, useAuthState } from "./AuthContext";
-import AuthPage from "./pages/AuthPage";
+import AuthModal from "./components/AuthModal";
 import MyAppointments from "./pages/MyAppointments";
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Outlet, useNavigate } from "react-router-dom";
 import HomePage from "./pages/HomePage";
 import Services from "./pages/Service";
 import BeautyPlan from "./pages/BeautyPlan";
 import PlanReview from "./pages/PlanReview";
 
 
+function AuthRoute({ mode }: { mode: "login" | "register" | "verify-email" }) {
+  const [open, setOpen] = useState(true);
+  return <>
+    <HomePage />
+    {open && <AuthModal initialMode={mode} onClose={() => setOpen(false)} />}
+  </>;
+}
+
 function ProtectedRoute() {
   const { user, loading } = useAuth();
-  const location = useLocation();
+  const navigate = useNavigate();
   if (loading) return <p role="status">Checking session…</p>;
-  return user ? <Outlet /> : <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />;
+  return user ? <Outlet /> : <>
+    <HomePage />
+    <AuthModal onClose={() => navigate("/", { replace: true })} />
+  </>;
 }
 
 function App() {
@@ -144,9 +156,9 @@ function App() {
     <AuthContext.Provider value={auth}>
       <BrowserRouter>
         <Routes>
-          <Route path="/login" element={<AuthPage mode="login" />} />
-          <Route path="/register" element={<AuthPage mode="register" />} />
-          <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
+          <Route path="/login" element={<AuthRoute mode="login" />} />
+          <Route path="/register" element={<AuthRoute mode="register" />} />
+          <Route path="/verify-email" element={<AuthRoute mode="verify-email" />} />
           <Route element={<ProtectedRoute />}>
             <Route path="/my-appointments" element={<MyAppointments />} />
           </Route>
