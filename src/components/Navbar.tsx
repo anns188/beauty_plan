@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAuth } from "../AuthContext";
-import { useLocation, Link, NavLink as RouterNavLink } from "react-router-dom";
-import styled from "styled-components";
+import AuthModal from "./AuthModal";
+import { Link, NavLink as RouterNavLink } from "react-router-dom";
+import styled, { css } from "styled-components";
 
 const Nav = styled.nav`
   max-width: 1180px;
@@ -56,7 +57,7 @@ const Links = styled.div`
   }
 `;
 
-const NavLink = styled(RouterNavLink)`
+const linkStyles = css`
   color: var(--brand-secondary);
   text-decoration: none;
   font-size: 14px;
@@ -88,6 +89,13 @@ const NavLink = styled(RouterNavLink)`
     transform-origin: left;
   }
   @media (prefers-reduced-motion: reduce) { &, &::after { transition: none; } }
+`;
+
+const NavLink = styled(RouterNavLink)`${linkStyles}`;
+
+const LoginButton = styled.button`
+  ${linkStyles}
+  background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer;
 `;
 
 const StartButton = styled(Link)`
@@ -128,9 +136,10 @@ const Account = styled.details`
   a:hover, button:hover { text-decoration: underline; }
 `;
 
-function Navbar({ resume }: { resume?: unknown }) {
+function Navbar() {
   const { user, loading, logout } = useAuth();
-  const location = useLocation();
+  const [loginOpen, setLoginOpen] = useState(false);
+  const account = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const icon = <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -163,7 +172,7 @@ function Navbar({ resume }: { resume?: unknown }) {
           }} onKeyDown={event => {
             if (event.key === "Escape") event.currentTarget.open = false;
           }}>
-            <summary>{icon}My Account</summary>
+            <summary ref={account}>{icon}My Account</summary>
             <div>
               <Link to="/my-appointments">My Appointments</Link>
               <button disabled={busy} onClick={signOut}>{busy ? "Logging out…" : "Log out"}</button>
@@ -171,14 +180,18 @@ function Navbar({ resume }: { resume?: unknown }) {
             </div>
           </Account>
         ) : (
-          <NavLink to="/login" state={{ from: location.pathname + location.search + location.hash, resume }}>
+          <LoginButton type="button" aria-haspopup="dialog" onClick={() => setLoginOpen(true)}>
             {icon}Log in
-          </NavLink>
+          </LoginButton>
         ))}
-        <StartButton to="/beauty-plan">
+        <StartButton to="/beauty-plan" state={{ newPlan: true }}>
           Get Started
         </StartButton>
       </Links>
+      {loginOpen && <AuthModal onClose={() => {
+        setLoginOpen(false);
+        if (user) requestAnimationFrame(() => account.current?.focus({ preventScroll: true }));
+      }} />}
     </Nav>
   );
 }
